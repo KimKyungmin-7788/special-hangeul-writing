@@ -179,14 +179,21 @@ test('엉성해도 맞는 글자는 WRONG_CHAR가 아니다', () => {
 test('교사 채점 표본과 점수가 맞는다', async () => {
   const fs = await import('node:fs');
   const dir = new URL('./samples/', import.meta.url);
-  const all = [];
+  // 같은 글씨를 다시 매긴 표본(획 좌표가 같음)은 하나로 묶고 교사 점수의 평균을 쓴다
+  const groups = new Map();
   for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.json'))) {
     const data = JSON.parse(fs.readFileSync(new URL(f, dir), 'utf8'));
-    for (const [k, s] of (data.samples || [data]).entries()) if (!s.disputed) all.push({ id: `${f}#${k}`, ...s });
+    for (const [k, s] of (data.samples || [data]).entries()) {
+      if (s.disputed) continue;
+      const key = JSON.stringify(s.strokes);
+      if (!groups.has(key)) groups.set(key, { id: `${f}#${k}`, ...s, scores: [] });
+      groups.get(key).scores.push(s.teacherScore);
+    }
   }
+  const all = [...groups.values()].map((g) => ({ ...g, teacherScore: g.scores.reduce((a, v) => a + v, 0) / g.scores.length }));
   const diffs = all.map((s) => {
     const r = evaluate(s.char, s.strokes.map((st) => st.map(([x, y]) => ({ x, y }))), { device: s.device || 'finger', motorSupport: !!s.motorSupport });
-    return { id: s.id, char: s.char, engine: r.score, teacher: s.teacherScore, d: r.score - s.teacherScore };
+    return { id: s.id, char: s.char, engine: r.score, teacher: Math.round(s.teacherScore), d: r.score - s.teacherScore };
   });
   const mae = diffs.reduce((a, x) => a + Math.abs(x.d), 0) / diffs.length;
   const bad = diffs.filter((x) => Math.abs(x.d) > 15).map((x) => `${x.id} ${x.char}: 엔진 ${x.engine} / 교사 ${x.teacher}`);
