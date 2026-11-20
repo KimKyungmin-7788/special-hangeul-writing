@@ -26,12 +26,43 @@
 | `src/strokes-vowels.js` | 모음별 획 데이터 |
 | `src/engine.js` | 채점 엔진 `evaluate`, 획 하나 즉시 확인 `checkStroke` |
 | `src/feedback-ko.js` | 채점 결과를 학생용 한국어 문장으로 |
+| `src/hangul-writer.js` | 다른 앱에 붙이는 쓰기 칸 부품 `<hangul-writer>` (예시 `demo/embed-example.html`) |
 | `demo/` | 엔진 확인용 연습 화면, 글씨 채점실(`dev.html`, 운영자용·'📊 현황' 표), 함께 채점(`grade.html`, `/grade`: 교사 여러 명이 이름으로 로그인해 등급 + 가장 큰 문제를 매기고 서로 비교), 서버 연결(`server.js`) |
 | `test/engine.test.js` | 골든 테스트 |
 | `tools/export-features.mjs` | 표본마다 엔진 측정값·교사 점수·교사가 고른 문제를 CSV 한 줄로 (`npm run features > features.csv`) |
 | `test/samples/` | 교사가 점수를 매긴 실제 글씨 표본. 연습 화면에서 모아 내려받은 파일을 넣는다(평균 차이 8점 이하, 하나하나 15점 이하) |
 
-## 쓰는 법
+## 부품으로 붙이기 `<hangul-writer>`
+쓰기 칸·안내선·획순 애니메이션·자동 제출 타이머·캐러셀·크기 조절·서걱 소리를 태그 하나로 붙입니다. 채점 결과는 이벤트로 받고, 칭찬·보상·저장은 앱이 정합니다.
+
+```html
+<script type="module" src="src/hangul-writer.js"></script>
+<hangul-writer id="w" char="ㄱ" auto-submit="3" carousel resizable></hangul-writer>
+<script type="module">
+  document.getElementById('w').addEventListener('hw-submit', (e) => {
+    const { result, feedback } = e.detail; // result.score, result.grade, feedback[0]
+  });
+</script>
+```
+
+| 속성 | 뜻 |
+|---|---|
+| `char` | 쓸 글자. 바꾸면 칸이 비워짐 |
+| `device` | `finger`(기본) · `pen` · `board` |
+| `auto-submit` | 펜을 뗀 뒤 자동 제출까지 초(기본 3, 0이면 끔) |
+| `size` | 쓰기 칸 크기 px(기본 420, 부품 폭보다 커지지 않음) |
+| `pen-only` | 펜슬만 받기(손바닥 터치 무시) |
+| `guided` | 획순 지키기(순서·방향이 틀린 획은 바로 지움) |
+| `hide-guide` | 안내선 숨기기 |
+| `resizable` | 손잡이로 칸 크기 조절 |
+| `carousel` | 제출한 글씨를 아래에 쌓고 눌러서 불러오기 |
+| `muted` | 서걱 소리 끄기 |
+
+이벤트: `hw-submit` `{char, result, feedback, attempt}` · `hw-stroke` · `hw-reject` `{expected, reason}` · `hw-load` `{attempt}` · `hw-resize` `{size}`
+메서드: `submit()` `clear()` `animate()` `load(id)` `setStrokes(strokes)`
+디자인 변수: `--hw-paper` `--hw-ink` `--hw-line` `--hw-guide` `--hw-accent` `--hw-muted` `--hw-warn` `--hw-good` `--hw-bad` `--hw-radius` `--hw-font`
+
+## 엔진만 쓰는 법
 ```js
 import { evaluate, checkStroke, listChars } from './src/engine.js';
 import { feedbackKo } from './src/feedback-ko.js';
