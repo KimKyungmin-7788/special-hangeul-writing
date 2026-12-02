@@ -176,7 +176,14 @@
   .st-group { margin-top: 8px; }
   .st-group summary { font-weight: 700; cursor: pointer; padding: 6px 0; }
   .st-scroll { overflow-x: auto; }
-  .st-table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; min-width: 520px; }
+  .st-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 4px 18px; align-items: start; }
+  @media (max-width: 560px) { .st-groups { grid-template-columns: minmax(0, 1fr); } }
+  .st-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 13px; margin: 0 0 6px; }
+  .st-key { display: inline-block; border: 1px solid var(--line); border-radius: 6px; padding: 1px 8px; font-variant-numeric: tabular-nums; }
+  .st-key .todo { color: var(--muted); }
+  .st-key.gap { background: #fff4e6; color: var(--warn); font-weight: 700; }
+  .st-key.has { background: #ebfbee; color: var(--good); font-weight: 700; }
+  .st-table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; width: 100%; min-width: 440px; }
   .st-table th, .st-table td { border: 1px solid var(--line); padding: 0; text-align: center; }
   .st-table thead th { padding: 4px 8px; background: #f8f8f6; font-size: 12px; }
   .st-table thead small { display: block; font-weight: 400; color: var(--muted); font-size: 10px; }

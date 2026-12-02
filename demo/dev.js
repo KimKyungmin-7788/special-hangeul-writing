@@ -64,6 +64,8 @@ async function enter() {
   $('app').hidden = false; $('me').hidden = false;
   $('meEmail').textContent = session.email || '';
   load(); refreshSync();
+  let open = true; try { open = localStorage.getItem(STATUS_KEY) !== '0'; } catch {}
+  setStatus(open);
 }
 $('logout').onclick = async () => { if (session) await auth.signOut(session.access); saveSession(null); location.href = '/grade'; };
 
@@ -127,11 +129,15 @@ async function showStatus() {
     });
   } catch { box.replaceChildren(Object.assign(document.createElement('p'), { className: 'err', textContent: '현황을 불러오지 못했어요.' })); }
 }
-$('statusBtn').onclick = () => {
-  const open = $('status').hidden;
+// 현황 표는 기본으로 펼쳐 둔다. 접으면 이 기기에 기억
+const STATUS_KEY = 'hw-dev-status';
+function setStatus(open) {
   $('status').hidden = !open; $('statusBtn').setAttribute('aria-pressed', String(open));
+  $('statusBtn').textContent = open ? '📊 현황 접기' : '📊 현황 펼치기';
+  try { localStorage.setItem(STATUS_KEY, open ? '1' : '0'); } catch {}
   if (open) showStatus();
-};
+}
+$('statusBtn').onclick = () => setStatus($('status').hidden);
 for (const id of ['fWriter', 'fCh']) $(id).onkeydown = (e) => { if (e.key === 'Enter') load(); };
 $('refresh').onclick = () => load();
 

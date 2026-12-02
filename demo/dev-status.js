@@ -45,8 +45,14 @@ export function renderStatus(box, t, onPick) {
       stat('모인 표본', `${totSamp}개`, `서버 채점 + 예전 교사 표본 · ${byBand}`),
       stat(`글자당 ${TARGET_PER_CHAR}개 넘은 글자`, `${met} / ${core.length}자`, '자음·모음·가나다 기준'),
       stat('목표까지 더 채점', `${need}개`, `모든 글자를 ${TARGET_PER_CHAR}개까지 채우면`)),
-    el('p', { className: 'muted st-tip', textContent: '주황 칸 = 채점 전 글씨는 있는데 표본이 없는 곳(먼저 채점하면 좋은 곳). 칸을 누르면 그 글씨만 목록에 나와요.' }),
+    el('p', { className: 'st-legend' },
+      el('span', { className: 'st-key' }, el('span', { className: 'todo', textContent: '12' }), ' / ', el('b', { textContent: '0' })), ' = 채점 전 12개 / 모인 표본 0개   ',
+      el('span', { className: 'st-key gap', textContent: '주황' }), ' 표본 없음(먼저 채점)   ',
+      el('span', { className: 'st-key has', textContent: '초록' }), ' 표본 있음   ',
+      el('span', { className: 'muted', textContent: '칸을 누르면 그 글씨만 목록에 나와요' })),
   );
+  const grid = el('div', { className: 'st-groups' });
+  box.append(grid);
   for (const [g, name] of GROUPS) {
     const chars = listChars(g);
     const table = el('table', { className: 'st-table' });
@@ -77,7 +83,7 @@ export function renderStatus(box, t, onPick) {
       tb.append(tr);
     }
     table.append(tb);
-    box.append(el('details', { className: 'st-group', open: g !== 'syllableH' || chars.some((ch) => sum(ch, 'todo')) },
+    grid.append(el('details', { className: 'st-group', open: g !== 'syllableH' || chars.some((ch) => sum(ch, 'todo')) },
       el('summary', { textContent: `${name} (${chars.length}자) · 채점 전 ${chars.reduce((a, ch) => a + sum(ch, 'todo'), 0)} · 표본 ${chars.reduce((a, ch) => a + samples(ch), 0)}` }),
       el('div', { className: 'st-scroll' }, table)));
   }
