@@ -4,7 +4,7 @@
 // 실행: node tools/sample-counts.mjs   (반영 절차 tools/APPLY.md 4단계에서 함께 돌린다)
 import fs from 'node:fs';
 import { evaluate } from '../src/engine.js';
-import { migrateLabels } from '../src/labels.js';
+import { migrateLabels, isExcluded } from '../src/labels.js';
 
 const band = (v) => (v >= 90 ? 'S' : v >= 80 ? 'A' : v >= 70 ? 'B' : v >= 60 ? 'C' : 'F');
 const dir = new URL('../test/samples/', import.meta.url);
@@ -13,7 +13,7 @@ let n = 0;
 for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.json')).sort()) {
   const d = JSON.parse(fs.readFileSync(new URL(f, dir), 'utf8'));
   for (const s of d.samples || [d]) {
-    if (!Number.isFinite(s.teacherScore) || migrateLabels(s.teacherIssues)?.[0] === 'EXCLUDE') continue;
+    if (!Number.isFinite(s.teacherScore) || isExcluded(migrateLabels(s.teacherIssues))) continue;
     const r = evaluate(s.char, s.strokes.map((st) => st.map(([x, y]) => ({ x, y }))), { device: s.device || 'finger', motorSupport: !!s.motorSupport });
     const b = band(r.score);
     (counts[s.char] ||= { S: 0, A: 0, B: 0, C: 0, F: 0 })[b]++;

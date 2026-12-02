@@ -4,7 +4,7 @@ import { evaluate, getTemplate, explainScore } from '../src/engine.js';
 import { ITEM_BY_ID, STEPS as PREP_STEPS, SHEET_W, parsePath, observe, stepTol } from '../src/prewrite.js';
 import { itemIcon } from './prep.js';
 import { ISSUE_NAMES_KO, speechKo, speechCase } from '../src/feedback-ko.js';
-import { LABELS, GROUPS as LABEL_GROUPS, EXCLUDE, LABEL_BY_CODE, parseLabel, labelCodes, engineToLabels, primaryLabel, migrateLabels, migrateFeedback } from '../src/labels.js';
+import { LABELS, GROUPS as LABEL_GROUPS, EXCLUDE, isExcluded, LABEL_BY_CODE, parseLabel, labelCodes, engineToLabels, primaryLabel, migrateLabels, migrateFeedback } from '../src/labels.js';
 import { createLabelPicker } from './label-picker.js';
 import { auth, isAdmin, listAttempts, listBatches, submitBatch, updateAttempt, deleteAttempt } from './server.js';
 import { tally, renderStatus, fetchAllForStatus } from './dev-status.js';
@@ -29,7 +29,7 @@ const labelNames = (labels) => {
   return labels.map((s) => { const p = parseLabel(s); const n = LABEL_BY_CODE[p.code]?.name || p.code; return p.tag ? null : n + (p.strong ? '(뚜렷)' : ''); }).filter(Boolean).join(', ');
 };
 // 학생에게 할 말(엔진 문제 코드 → 평가 항목으로 보여 줌)
-const SAY = { WRONG_CHAR: '다른 글자처럼 보여요. 시범을 보고 다시 써 봐요.', STROKE_COUNT: '빠진 획(더 그은 획)이 있어요.', WRONG_ORDER: '획순이 달라요. 시범을 보고 따라 써요.',
+const SAY = { WRONG_CHAR: '다른 글자처럼 보여요. 시범을 보고 다시 써 봐요.', STROKE_COUNT: '빠진 획(더 그은 획)이 있어요.', UNFINISHED: '끝까지 써 봐요.', WRONG_ORDER: '획순이 달라요. 시범을 보고 따라 써요.',
   WRONG_DIRECTION: '반대로 그었어요. 시작점에서 시작해요.', STROKE_SPLIT: '끊지 말고 이어서 쓰세요.', STROKES_JOINED: '이어 쓰지 말고, 획을 나눠서 써요.',
   OVERSHOOT: '닿는 곳에서 멈춰요.', GAP: '획이 닿을 때까지 그어요.', SHAPE: '안내선에 맞춰 다시 써 봐요.', SIZE: '알맞은 크기로 써요.', OFF_CENTER: '칸 가운데에 써요.' };
 
@@ -429,7 +429,7 @@ function open(id) {
   const updateHint = () => {
     const { labels, star } = picker.get();
     hint.className = 'hint';
-    if (labels && labels[0] === EXCLUDE.code) { markRubric(null); hint.textContent = '채점 제외: 점수는 넣지 않아도 돼요. 점수 학습에서 빠져요.'; return; }
+    if (isExcluded(labels)) { markRubric(null); hint.textContent = '점수 대상 아님(낙서·잘못 찍힘): 점수는 넣지 않아도 돼요. 점수 학습에서 빠져요.'; return; }
     const rb = rubricFor(labels);
     markRubric(labels);
     if (!rb) { hint.textContent = '보이는 문제를 고르면 기준 범위를 알려 드려요.'; return; }
@@ -474,7 +474,7 @@ function open(id) {
     }
     const now = evaluate(r.ch, r.strokes.map((s) => s.map(([x, y]) => ({ x, y }))), { device: r.device, motorSupport: !!r.motor_support });
     const mine = migrateLabels(r.dev_issues);
-    const excluded = mine?.[0] === EXCLUDE.code;
+    const excluded = isExcluded(mine);
     const appLabels = engineToLabels(now.issues);
     const names = (codes) => (codes.length ? codes.map((c) => LABEL_BY_CODE[c]?.name || c).join(', ') : '문제 없음');
     const col = (title, score, sub) => el('div', { className: 'vs-col' },
@@ -528,10 +528,10 @@ function open(id) {
   // 저장: 입력을 바꾸면 1초 뒤 자동 저장(앱 채점은 아직 안 보임). '저장하고 앱 채점과 비교'나 다음 글씨로 넘어가면 바로 저장
   // 다시 고치면 batch_id를 비워 '반영 안 됨'으로 돌린다(다음 제출에 들어감)
   const validScore = () => { const v = Number(scoreIn.value); return scoreIn.value !== '' && Number.isInteger(v) && v >= 0 && v <= 100 ? v : null; };
-  const isExcluded = () => (picker.get().labels || [])[0] === EXCLUDE.code;
+  const pickedExcluded = () => isExcluded(picker.get().labels);
   const buildPatch = (v) => {
     const { labels, star } = picker.get();
-    const ex = isExcluded();
+    const ex = pickedExcluded();
     return { dev_score: ex ? null : v, dev_grade: ex || v == null ? null : gradeOfScore(v), dev_exact: ex ? null : exact,
       dev_issues: labels, dev_note: note.value.trim() || null,
       dev_feedback: star, dev_feedback_text: null,
@@ -541,20 +541,20 @@ function open(id) {
   const persist = async () => {
     clearTimeout(timer); timer = null;
     const v = validScore();
-    if (!dirty || (v == null && !isExcluded())) return v != null || isExcluded();
+    if (!dirty || (v == null && !pickedExcluded())) return v != null || pickedExcluded();
     dirty = false;
     saving = withAuth((t) => updateAttempt(t, r.id, buildPatch(v)))
       .then(([upd]) => { Object.assign(r, upd || {}); auto.textContent = `자동 저장됨 · ${fmtDate(new Date().toISOString()).split(' ').pop()}`; renderList(); refreshSync(); return true; })
       .catch(() => { dirty = true; auto.textContent = ''; msg.textContent = '저장하지 못했어요. 인터넷을 확인해 주세요.'; return false; });
     return saving;
   };
-  const changed = () => { dirty = true; auto.textContent = validScore() == null && !isExcluded() ? '' : '저장 중…'; clearTimeout(timer); timer = setTimeout(persist, 1000); };
+  const changed = () => { dirty = true; auto.textContent = validScore() == null && !pickedExcluded() ? '' : '저장 중…'; clearTimeout(timer); timer = setTimeout(persist, 1000); };
   flushSave = persist;
   const auto = el('span', { className: 'autosaved' }); auto.setAttribute('aria-live', 'polite');
   saveBtn.textContent = '저장하고 앱 채점과 비교';
   saveBtn.after(auto);
   saveBtn.onclick = async () => {
-    if (validScore() == null && !isExcluded()) { msg.textContent = '0부터 100 사이 정수로 넣어 주세요.'; scoreIn.focus(); return; }
+    if (validScore() == null && !pickedExcluded()) { msg.textContent = '0부터 100 사이 정수로 넣어 주세요.'; scoreIn.focus(); return; }
     dirty = true; saveBtn.disabled = true;
     const ok = await persist(); saveBtn.disabled = false;
     if (ok) { msg.textContent = ''; showReveal(); nextBtn.focus(); }

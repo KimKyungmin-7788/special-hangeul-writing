@@ -100,15 +100,19 @@ export function compareRatings(ratings) {
 }
 
 // 교사 채점 → 엔진 표본 칸(hw_attempts.dev_*). 함께 채점에서 등급이 같으면 첫 줄 기준으로 합친다
+//  grade 'X' = 점수 대상 아님, main_issue가 그 까닭(SCRIBBLE 낙서 · MISTOUCH 잘못 찍힘) → 'EXCLUDE.SCRIBBLE'
+//  main_issue 'OTHER' = 맞는 항목이 없어 메모에 적음 → 평가 항목은 '표시 안 함'(null)
+export const X_KINDS = { SCRIBBLE: '낙서', MISTOUCH: '잘못 찍힘' };
 export function attemptPatch(rating, uid, note = null) {
   const ex = rating.grade === 'X';
   const issue = rating.main_issue || null;
+  const other = issue === 'OTHER';
   return {
     dev_score: ex ? null : rating.score ?? GRADE_REP[rating.grade],
     dev_grade: ex ? null : rating.score != null ? gradeOf(rating.score) : rating.grade,
     dev_exact: ex ? null : rating.score != null,
-    dev_issues: ex ? ['EXCLUDE'] : issue ? [issue] : [],
-    dev_feedback: ex || !issue ? null : issue.replace('!', ''),
+    dev_issues: ex ? [issue in X_KINDS ? `EXCLUDE.${issue}` : 'EXCLUDE'] : other ? null : issue ? [issue] : [],
+    dev_feedback: ex || !issue || other ? null : issue.replace('!', ''),
     dev_feedback_text: null,
     dev_note: note ?? rating.note ?? null,
     dev_labeled_at: new Date().toISOString(), dev_by: uid, batch_id: null,
@@ -140,7 +144,7 @@ export function compareDetail(ratings, me, other, chOf = () => null) {
     kappa = den ? 1 - num / den : 1;
   }
   // 문제별: 둘 중 한 명이라도 고른 글씨에서 둘 다 고른 비율
-  const iss = (r) => (r.grade === 'X' ? 'EXCLUDE' : (r.main_issue || 'NONE').replace('!', ''));
+  const iss = (r) => (r.grade === 'X' ? `X.${r.main_issue || ''}` : (r.main_issue || 'NONE').replace('!', ''));
   const byIssue = {};
   for (const p of pairs) for (const c of new Set([iss(p.a), iss(p.b)])) { const e = (byIssue[c] ||= { n: 0, both: 0 }); e.n++; if (iss(p.a) === iss(p.b)) e.both++; }
   // 글자 묶음별 등급 일치

@@ -49,7 +49,12 @@
   .ctrls input { width: 18px; height: 18px; min-height: 0; }
   h3 { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 700; }
   h3:first-child { margin-top: 0; }
-  .grades { display: grid; grid-template-columns: repeat(5, 1fr) auto; gap: 6px; }
+  .grades { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .chips.off { opacity: .35; }
+  .xkinds { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-top: 8px; }
+  .xrow { display: flex; gap: 6px; flex-wrap: wrap; }
+  .xrow .g { grid-template-columns: auto; padding: 6px 12px; text-align: left; justify-items: start; }
+  .xrow .g b { font-size: 14px; }
   .g { font: inherit; border: 2px solid var(--line); background: #fff; color: var(--ink); border-radius: 12px; padding: 8px 4px; cursor: pointer; display: grid; gap: 2px; justify-items: center; }
   .g b { font-size: 22px; }
   .g small { font-size: 11px; color: var(--muted); }
@@ -151,10 +156,12 @@
       <div class="panel">
         <h3>① 등급 <span class="muted">(키보드 1~5)</span></h3>
         <div class="grades" id="grades"></div>
+        <div class="xkinds"><span class="muted">점수 대상 아님:</span><span id="xkinds" class="xrow"></span></div>
+        <p class="muted" style="margin:4px 0 0;font-size:12px">알아보기 어렵게 뭉개졌어도 쓰려고 한 글씨는 등급을 매겨요(대개 F).</p>
         <h3>② 가장 큰 문제 하나</h3>
         <div class="chips" id="issues"></div>
         <label class="strong" id="strongBox" hidden><input type="checkbox" id="strong"> 뚜렷함(살짝이 아님)</label>
-        <details class="more">
+        <details class="more" id="memoBox">
           <summary>점수·메모 (선택)</summary>
           <div class="row"><span>점수로 매기기</span><input id="score" type="number" min="0" max="100" inputmode="numeric" placeholder="비우면 등급 대표 점수"></div>
           <div class="row"><span>메모</span><textarea id="note" rows="2" maxlength="300" placeholder="다른 선생님과 맞출 때 도움이 될 말"></textarea></div>

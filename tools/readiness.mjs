@@ -4,7 +4,7 @@
 //       node tools/readiness.mjs --json (기계용)
 import fs from 'node:fs';
 import { evaluate, listChars } from '../src/engine.js';
-import { migrateLabels } from '../src/labels.js';
+import { migrateLabels, isNoTrain } from '../src/labels.js';
 
 // 넘어갈 조건(바꾸려면 운영자와 합의 후 docs/engine-report.md에 이유를 남긴다)
 export const CRITERIA = {
@@ -28,7 +28,7 @@ function loadSamples() {
   }
   const srv = read(new URL('../test/server-samples/labeled.json', import.meta.url));
   for (const s of srv?.samples || []) out.push({ ...s, source: 'server' });
-  return out.filter((s) => Number.isFinite(s.teacherScore) && !s.disputed && migrateLabels(s.teacherIssues)?.[0] !== 'EXCLUDE');
+  return out.filter((s) => Number.isFinite(s.teacherScore) && !s.disputed && !isNoTrain(migrateLabels(s.teacherIssues)));
 }
 
 const grade = (v) => (v >= 90 ? 'S' : v >= 80 ? 'A' : v >= 70 ? 'B' : v >= 60 ? 'C' : 'F');

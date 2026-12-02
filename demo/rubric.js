@@ -22,6 +22,8 @@ export const RUBRIC = [
     rule: '획 수를 바꿔 쓴 다른 꼴은 최고 65. 획이 빠지거나 더 있는 경우는 아직 표본이 없다.', look: 'ㅈ·ㅊ을 가로 + ㅅ으로, ㅑ의 짧은 가로 하나가 없음' },
   { code: 'STROKE_SPLIT', name: '끊어 씀', band: [57, 85], typical: 70, n: 9, short: '보통 70 · 모양 좋으면 80대',
     rule: '한 획을 꺾이는 곳에서 끊어 두 번에 씀 → 약 70. 모양이 아주 좋으면 80대까지.', look: 'ㄱ을 가로·세로 두 번에' },
+  { code: 'UNFINISHED', name: '미완성', band: [null, 59], typical: null, n: 0, short: '대개 F · 점수를 남겨 주세요 · 2단계 학습에서는 뺌',
+    rule: '쓰다가 멈춰 뒤쪽 획이 없음. 몰라서 빠뜨린 획 수와 따로 본다. 점수는 매기되 2단계 점수 보정 학습에서는 뺀다(그날 상태라서).', look: 'ㅁ을 두 획만 쓰고 멈춤' },
   { code: 'WRONG_ORDER', name: '획순', band: [40, 55], typical: 55, n: 3, short: '40~55 · 엔진 최고 69보다 낮게 줌',
     rule: '교사 표본 3개는 40~55점. 엔진은 아직 최고 69(C)로 둠(보고서에 제안).', look: 'ㅏ를 가로 먼저' },
   { code: 'WRONG_DIRECTION', name: '방향', band: [null, 79], typical: null, n: 0, short: '엔진 최고 79 · 점수를 남겨 주세요',

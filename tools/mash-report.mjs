@@ -3,14 +3,14 @@
 // 실행: node tools/mash-report.mjs
 import fs from 'node:fs';
 import { evaluate } from '../src/engine.js';
-import { migrateLabels } from '../src/labels.js';
+import { migrateLabels, isExcluded } from '../src/labels.js';
 
 const BASE_UNTIL = '2026-11-24T23:59:59Z'; // 이때까지 채점된 표본으로 기준을 정했다
 const AGREE_MAX = 15;                      // 교사 점수가 이 이하면 '교사도 뭉갠 글씨로 봄'
 const ENABLE_AT = 15;                      // 새 후보가 이만큼 쌓이면 상한 켤지 운영자에게 묻는다
 
 const S = JSON.parse(fs.readFileSync(new URL('../test/server-samples/labeled.json', import.meta.url), 'utf8')).samples;
-const rows = S.filter((s) => Number.isFinite(s.teacherScore) && migrateLabels(s.teacherIssues)?.[0] !== 'EXCLUDE').map((s) => {
+const rows = S.filter((s) => Number.isFinite(s.teacherScore) && !isExcluded(migrateLabels(s.teacherIssues))).map((s) => {
   const r = evaluate(s.char, s.strokes.map((st) => st.map(([x, y]) => ({ x, y }))), { device: s.device, motorSupport: !!s.motorSupport });
   return { ch: s.char, t: s.teacherScore, e: r.score, cand: !!r.measures.mashCandidate, fresh: String(s.labeledAt) > BASE_UNTIL,
     m: `길이 ${r.measures.mashLenRatio.toFixed(2)}배 · 엇갈림 ${r.measures.mashCrossings} · 꺾임 +${r.measures.mashTurnExcess.toFixed(1)}` };

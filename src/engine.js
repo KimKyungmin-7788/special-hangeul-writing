@@ -479,6 +479,7 @@ function evaluateWith(char, tpl, userStrokes, opts) {
 //  나. 한 붓 뭉갬: 3획 이상 글자를 절반 이하 획 수로 쓰고, 꺾인 각도 합이 바른 글자보다 MASH_TURN(라디안) 이상 많음
 // 운동 지원 학생은 손떨림으로 꺾임·엇갈림이 많아지므로 후보로 보지 않는다.
 const MASH_LEN = 1.3, MASH_CROSS = 5, MASH_TURN = 10, MASH_STEP = 0.02;
+export const MASH_SCRIBBLE = { len: MASH_LEN, cross: MASH_CROSS }; // 피드백이 '마구 그음'만 고를 때 쓴다(점수와 무관)
 function resampleXY(pts, d) {
   const out = [{ x: pts[0].x, y: pts[0].y }];
   let acc = 0;

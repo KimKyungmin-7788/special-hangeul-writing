@@ -403,7 +403,11 @@ test('가나다: 자음을 먼저 다 쓰고 ㅏ, ㅏ를 먼저 쓰면 획순, �
 test('평가 항목: 엔진 코드 변환·예전 표시 옮기기·먼저 말할 항목', async () => {
   const { engineToLabels, migrateLabels, migrateFeedback, primaryLabel, labelCodes, LABELS } = await import('../src/labels.js');
   const { rubricFor } = await import('../demo/rubric.js');
-  assert.equal(LABELS.length, 11);
+  assert.equal(LABELS.length, 12);
+  // 점수 대상 아님: 까닭 태그가 붙어도 같게 본다. 미완성은 점수는 있지만 2단계 학습에서 뺀다
+  const { isExcluded, isNoTrain } = await import('../src/labels.js');
+  assert.ok(isExcluded(['EXCLUDE']) && isExcluded(['EXCLUDE.SCRIBBLE']) && !isExcluded(['OVERSHOOT']) && !isExcluded(null));
+  assert.ok(isNoTrain(['UNFINISHED']) && isNoTrain(['EXCLUDE.MISTOUCH']) && !isNoTrain(['STROKE_COUNT']));
   assert.deepEqual(engineToLabels([{ code: 'MISSING_STROKE' }, { code: 'ALT_FORM' }, { code: 'TOO_BIG' }]), ['STROKE_COUNT', 'SIZE']);
   assert.deepEqual(migrateLabels(['START_POINT', 'SLANT', 'PRAISE', 'MISSING_STROKE', 'EXTRA_STROKE']), ['WRONG_DIRECTION', 'SHAPE.SLANT', 'STROKE_COUNT']);
   assert.equal(migrateLabels(null), null);
@@ -504,4 +508,24 @@ test('함께 채점: 나눠 맡기·오늘 몫 고르기·비교·표본 칸', a
   assert.deepEqual([attemptPatch({ grade: 'B', score: null, main_issue: 'GAP!' }, 'u1').dev_score, attemptPatch({ grade: 'B', score: null, main_issue: 'GAP!' }, 'u1').dev_feedback], [75, 'GAP']);
   const x = attemptPatch({ grade: 'X', score: null, main_issue: null }, 'u1');
   assert.deepEqual([x.dev_score, x.dev_issues], [null, ['EXCLUDE']]);
+  assert.deepEqual(attemptPatch({ grade: 'X', score: null, main_issue: 'SCRIBBLE' }, 'u1').dev_issues, ['EXCLUDE.SCRIBBLE']);
+  const o = attemptPatch({ grade: 'C', score: null, main_issue: 'OTHER', note: '획이 떨림' }, 'u1');
+  assert.deepEqual([o.dev_score, o.dev_issues, o.dev_feedback], [65, null, null]);
+});
+
+test('뭉갬 후보는 점수는 그대로, 학생에게는 \'천천히, 바르게\' 한 문장만', async () => {
+  const { feedbackKo, speechKo, MASH_SAY } = await import('../src/feedback-ko.js');
+  // 'ㅂ' 칸에 대각선을 이리저리 겹쳐 마구 그은 글씨(한 획)
+  const corners = [[0.2, 0.2], [0.8, 0.8], [0.2, 0.8], [0.8, 0.2], [0.5, 0.15], [0.5, 0.85], [0.15, 0.5], [0.85, 0.5]];
+  const zig = [Array.from({ length: 24 }, (_, i) => { const [x, y] = corners[i % 8]; return { x: x + (i % 3) * 0.01, y }; })];
+  const r = evaluate('ㅂ', zig);
+  assert.equal(r.measures.mashCandidate, 1, `엇갈림 ${r.measures.mashCrossings}, 길이 ${r.measures.mashLenRatio}`);
+  assert.deepEqual(feedbackKo(r), [MASH_SAY]);
+  assert.equal(speechKo(r), MASH_SAY);
+  // 운동 지원 학생은 뭉갬 후보로 보지 않는다(원래 피드백)
+  assert.equal(evaluate('ㅂ', zig, { motorSupport: true }).measures.mashCandidate, 0);
+  assert.notDeepEqual(feedbackKo(evaluate('ㅂ', zig, { motorSupport: true })), [MASH_SAY]);
+  // 바르게 쓴 글씨는 영향 없음
+  const ok = evaluate('ㅂ', getTemplate('ㅂ').strokes.map((s) => s.points.map((p) => ({ ...p }))));
+  assert.notDeepEqual(feedbackKo(ok), [MASH_SAY]);
 });
