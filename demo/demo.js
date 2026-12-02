@@ -10,7 +10,7 @@ const $ = (id) => document.getElementById(id);
 const pad = $('pad'), ctx = pad.getContext('2d');
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 
-const GROUP_NAME = { consonant: '자음', vowel: '모음', syllable: '가나다' };
+const GROUP_NAME = { consonant: '자음', vowel: '모음', syllable: '가나다', syllableH: '고구그' };
 let group = 'consonant';
 let chars = listChars(group);
 const best = {}; // 글자별 최고 점수(이 화면에서만, 저장 안 함)
@@ -891,7 +891,7 @@ function setMode(isPrep) {
 }
 
 // 탭 바꾸기. 마지막에 본 탭은 쓰는 사람(작성자 코드)마다 이 기기에 기억해, 다음에 열면 그 탭으로 시작한다
-const TABS = ['prep', 'consonant', 'vowel', 'syllable'];
+const TABS = ['prep', 'consonant', 'vowel', 'syllable', 'syllableH'];
 const tabKey = () => `hw-tab:${writer || 'guest'}`;
 function openTab(g, remember = true) {
   if (!TABS.includes(g)) g = 'consonant';

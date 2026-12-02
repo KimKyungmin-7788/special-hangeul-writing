@@ -14,7 +14,19 @@ test('자음 14자, 모음 21자가 모두 있다', () => {
   assert.equal(listChars('consonant').length, 14);
   assert.equal(listChars('vowel').length, 21);
   assert.equal(listChars('syllable').join(''), '가나다라마바사아자차카타파하');
-  assert.equal(listChars().length, 49);
+  assert.equal(listChars('syllableH').join(''), '고노도로모보소오조초코토포호구누두루무부수우주추쿠투푸후그느드르므브스으즈츠크트프흐');
+  assert.equal(listChars().length, 91);
+});
+
+test('고·구·그 꼴: 모음 획순(ㅗ는 꼭지 먼저, ㅜ는 가로 먼저)과 서로 헷갈린 글자', () => {
+  const last = (ch) => getTemplate(ch).strokes.slice(-2).map((s) => s.type).join('');
+  assert.equal(last('고'), '세로가로');
+  assert.equal(last('구'), '가로세로');
+  assert.equal(getTemplate('그').strokes.at(-1).type, '가로');
+  const exact = (ch) => getTemplate(ch).strokes.map((s) => s.points.map((p) => ({ ...p })));
+  for (const [wrote, target] of [['구', '고'], ['고', '가'], ['노', '고'], ['두', '부']]) {
+    assert.ok(evaluate(target, exact(wrote)).score <= 60, `${wrote} → ${target}`);
+  }
 });
 
 test('모음 획은 가로는 왼→오, 세로는 위→아래', async () => {
