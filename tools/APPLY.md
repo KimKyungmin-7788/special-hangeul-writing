@@ -37,6 +37,10 @@ npm test
 ```bash
 node tools/rubric-stats.mjs
 ```
+```bash
+node tools/sample-counts.mjs
+```
+- `demo/sample-counts.js`(저장소 교사 표본의 글자 × 점수대별 개수)를 다시 만든다. 채점실 '📊 현황' 표가 이 개수와 서버 채점분을 합쳐 보여 준다.
 - `npm test`가 실패하면(채점실 표본 검사는 보고만 하므로 보통 실패하지 않음) 커밋하지 말고 6단계에서 `failed`로 표시한다.
 - 통계의 `byIssue`(문제별 교사 점수 분포)로 `demo/rubric.js`를 고친다: `RUBRIC_DATE`(오늘), `RUBRIC_SAMPLES`(전체 표본 수),
   표본이 늘어난 줄의 `n`, `band`(p25~p75를 기준으로, 기존 범위와 크게 다르면 넓게), `typical`(중앙값). `short`·`rule` 문장은 숫자가 바뀐 경우에만 맞춘다.

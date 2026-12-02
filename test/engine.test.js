@@ -446,3 +446,17 @@ test('쓰기 준비: 21종 모양과 별', async () => {
   const circle = ITEMS.find((i) => i.id === '10'), half = parsePath(circle.d)[0].pts.slice(0, 12);
   assert.ok(observe(circle, [half]).stars < 3, '반만 그린 원은 별 3개가 아님');
 });
+
+test('채점실 현황: 글자 × 점수대별로 채점 전·표본을 센다', async () => {
+  const { tally } = await import('../demo/dev-status.js');
+  const t = tally([
+    { ch: 'ㄷ', engine_score: 95, dev_score: null, dev_labeled_at: null },
+    { ch: 'ㄷ', engine_score: 65, dev_score: null, dev_labeled_at: null },
+    { ch: 'ㄷ', engine_score: 65, dev_score: 60, dev_labeled_at: '2026-12-02' },
+    { ch: 'ㄷ', engine_score: 40, dev_score: null, dev_labeled_at: '2026-12-02' }, // 채점 제외: 어느 쪽에도 안 셈
+  ]);
+  assert.equal(t['ㄷ'].S.todo, 1);
+  assert.equal(t['ㄷ'].C.todo, 1);
+  assert.equal(t['ㄷ'].C.server, 1);
+  assert.equal(t['ㄷ'].F.todo + t['ㄷ'].F.server, 0);
+});

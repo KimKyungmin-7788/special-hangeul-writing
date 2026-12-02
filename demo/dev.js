@@ -7,6 +7,7 @@ import { ISSUE_NAMES_KO, speechKo, speechCase } from '../src/feedback-ko.js';
 import { LABELS, GROUPS as LABEL_GROUPS, EXCLUDE, LABEL_BY_CODE, parseLabel, labelCodes, engineToLabels, primaryLabel, migrateLabels, migrateFeedback } from '../src/labels.js';
 import { createLabelPicker } from './label-picker.js';
 import { auth, isDev, listAttempts, listBatches, submitBatch, updateAttempt, deleteAttempt } from './server.js';
+import { tally, renderStatus, fetchAllForStatus } from './dev-status.js';
 import { RUBRIC, RUBRIC_DATE, RUBRIC_SAMPLES, GRADES, PRECEDENTS, rubricFor } from './rubric.js';
 
 const $ = (id) => document.getElementById(id);
@@ -85,6 +86,10 @@ function query(offset = 0) {
   if ($('fState').value === 'done') q.append('dev_labeled_at', 'not.is.null');
   const w = $('fWriter').value.trim(); if (w) q.append('writer', `like.*${w.replace(/[*,()]/g, '')}*`);
   const ch = $('fCh').value.trim(); if (ch) q.append('ch', `eq.${ch}`);
+  // 앱(엔진) 점수대
+  const BAND_LO = { S: 90, A: 80, B: 70, C: 60, F: 0 }, BAND_HI = { S: null, A: 90, B: 80, C: 70, F: 60 };
+  const b = $('fBand').value;
+  if (b) { q.append('engine_score', `gte.${BAND_LO[b]}`); if (BAND_HI[b] != null) q.append('engine_score', `lt.${BAND_HI[b]}`); }
   return q.toString();
 }
 async function load(more = false) {
@@ -117,7 +122,25 @@ function renderList() {
     list.append(more);
   }
 }
-for (const id of ['fRole', 'fState']) $(id).onchange = () => load();
+for (const id of ['fRole', 'fState', 'fBand']) $(id).onchange = () => load();
+
+// ---------- 현황(글자 × 점수대) ----------
+async function showStatus() {
+  const box = $('status');
+  box.replaceChildren(Object.assign(document.createElement('p'), { className: 'muted', textContent: '현황을 세는 중이에요…' }));
+  try {
+    const rows = await withAuth((t) => fetchAllForStatus((q) => listAttempts(t, q)));
+    renderStatus(box, tally(rows), (ch, band) => {
+      $('fCh').value = ch; $('fBand').value = band; $('fState').value = 'todo'; $('fRole').value = '';
+      load(); $('list').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  } catch { box.replaceChildren(Object.assign(document.createElement('p'), { className: 'err', textContent: '현황을 불러오지 못했어요.' })); }
+}
+$('statusBtn').onclick = () => {
+  const open = $('status').hidden;
+  $('status').hidden = !open; $('statusBtn').setAttribute('aria-pressed', String(open));
+  if (open) showStatus();
+};
 for (const id of ['fWriter', 'fCh']) $(id).onkeydown = (e) => { if (e.key === 'Enter') load(); };
 $('refresh').onclick = () => load();
 
