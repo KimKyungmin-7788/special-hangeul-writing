@@ -78,3 +78,5 @@ export const listRaters = (token) => call('/rest/v1/rpc/hw_raters', { token, bod
 export const listRatings = (token, query = 'select=*') => listTable(token, 'hw_ratings', query);
 export const saveRating = (token, row) => call('/rest/v1/hw_ratings?on_conflict=attempt_id,rater', {
   token, body: { ...row, updated_at: new Date().toISOString() }, headers: { Prefer: 'resolution=merge-duplicates,return=representation' } });
+// 다른 교사가 매겼고 나는 아직 안 매긴 함께 채점 글씨 번호(등급은 안 옴). 다음 세트 맨 앞에 둔다
+export const listPendingForMe = (token) => call('/rest/v1/rpc/hw_pending_for_me', { token, body: {} });

@@ -87,6 +87,19 @@
   .pick { display: flex; flex-wrap: wrap; gap: 4px; }
   .pick button { font: inherit; font-weight: 800; min-width: 40px; min-height: 38px; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; }
   .pick button:hover { border-color: var(--accent); }
+  .anchor .agreed { font-size: 11px; color: #fff; background: var(--good); border-radius: 5px; padding: 0 5px; }
+  table.mx { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  table.mx th, table.mx td { border: 1px solid var(--line); padding: 6px 10px; text-align: center; min-width: 44px; }
+  table.mx th { background: #f8f8f6; font-size: 12px; }
+  table.mx td.eq { background: #ebfbee; color: var(--good); font-weight: 800; }
+  table.mx td.ne { background: #fff4e6; color: var(--warn); font-weight: 800; }
+  table.mx td.z { color: #c3c7cf; }
+  .bars { display: grid; gap: 6px; }
+  .bar1 { display: grid; grid-template-columns: 110px 1fr 110px; gap: 8px; align-items: center; font-size: 13px; }
+  .bar1 .track { height: 10px; background: #f0efea; border-radius: 5px; overflow: hidden; }
+  .bar1 .fill { display: block; height: 100%; }
+  .bar1 .fill.good { background: var(--good); } .bar1 .fill.mid { background: #f59f00; } .bar1 .fill.low { background: var(--warn); }
+  .bar1 .num { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
 </style>
 </head>
 <body>
@@ -169,6 +182,7 @@
 
   <section id="compareView" hidden>
     <div class="stats" id="stats"></div>
+    <div id="detail"></div>
     <div class="panel" style="margin-bottom:12px">
       <h3>의견 맞추기 <span class="muted">— 등급이 다른 '함께 채점' 글씨. 둘이 이야기한 뒤 최종 등급을 눌러요</span></h3>
       <div id="disputes"></div>

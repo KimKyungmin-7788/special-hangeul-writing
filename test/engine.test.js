@@ -487,6 +487,19 @@ test('함께 채점: 나눠 맡기·오늘 몫 고르기·비교·표본 칸', a
     { attempt_id: 'c', rater: 'u1', grade: 'A', main_issue: null },
   ]);
   assert.deepEqual([cmp.n, cmp.sameGrade, cmp.withinOne, cmp.sameIssue], [2, 50, 100, 100]);
+  const { compareDetail } = await import('../demo/grade-queue.js');
+  const d = compareDetail([
+    { attempt_id: 'a', rater: 'u1', grade: 'B', main_issue: 'OVERSHOOT' }, { attempt_id: 'a', rater: 'u2', grade: 'C', main_issue: 'OVERSHOOT!' },
+    { attempt_id: 'b', rater: 'u1', grade: 'S', main_issue: null }, { attempt_id: 'b', rater: 'u2', grade: 'S', main_issue: null },
+    { attempt_id: 'c', rater: 'u1', grade: 'A', main_issue: 'SHAPE' }, { attempt_id: 'c', rater: 'u2', grade: 'B', main_issue: 'GAP' },
+  ], 'u1', 'u2', (id) => ({ a: 'ㄱ', b: 'ㅏ', c: '가' })[id]);
+  assert.equal(d.n, 3);
+  assert.equal(d.matrix.B.C, 1); assert.equal(d.matrix.S.S, 1);
+  assert.ok(Math.abs(d.harsh - 2 / 3) < 1e-9, '상대가 평균 2/3등급 낮게');
+  assert.ok(d.kappa > 0 && d.kappa < 1);
+  assert.deepEqual(d.byIssue.OVERSHOOT, { n: 1, both: 1 });
+  assert.deepEqual(d.byIssue.SHAPE, { n: 1, both: 0 });
+  assert.deepEqual(d.byGroup['가나다'], { n: 1, same: 0 });
   // 표본 칸: 등급만 → 대표 점수, 제외 → 점수 없음
   assert.deepEqual([attemptPatch({ grade: 'B', score: null, main_issue: 'GAP!' }, 'u1').dev_score, attemptPatch({ grade: 'B', score: null, main_issue: 'GAP!' }, 'u1').dev_feedback], [75, 'GAP']);
   const x = attemptPatch({ grade: 'X', score: null, main_issue: null }, 'u1');

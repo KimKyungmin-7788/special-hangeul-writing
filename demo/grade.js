@@ -6,8 +6,8 @@
 import { getTemplate } from '../src/engine.js';
 import { LABELS, LABEL_BY_CODE } from '../src/labels.js';
 import { RUBRIC } from './rubric.js';
-import { auth, isAdmin, nameToEmail, listRaters, listRatings, saveRating, listAttempts, updateAttempt, submitBatch } from './server.js';
-import { buildQueue, compareRatings, attemptPatch, isCommon, gradeOf, SET_SIZE, DAILY_SETS } from './grade-queue.js';
+import { auth, isAdmin, nameToEmail, listRaters, listRatings, saveRating, listAttempts, updateAttempt, submitBatch, listPendingForMe } from './server.js';
+import { buildQueue, compareRatings, compareDetail, GRADE_KEYS, attemptPatch, isCommon, gradeOf, SET_SIZE, DAILY_SETS } from './grade-queue.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -50,7 +50,7 @@ $('password').onkeydown = (e) => { if (e.key === 'Enter') $('loginBtn').click();
 $('logout').onclick = async () => { if (session) await auth.signOut(session.access); saveSession(null); showLogin(); };
 
 // ---------- 상태 ----------
-let raters = [], me = null, rows = [], ratings = [], queue = [], qi = 0, setStarted = false;
+let raters = [], me = null, rows = [], ratings = [], queue = [], qi = 0, setStarted = false, pending = new Set();
 const byId = new Map();
 const nameOf = (uid) => raters.find((r) => r.user_id === uid)?.display_name || '다른 선생님';
 const isToday = (s) => new Date(s).toDateString() === new Date().toDateString();
@@ -83,7 +83,11 @@ async function fetchRows() {
 async function reload() {
   $('toast').textContent = '불러오는 중…';
   try {
-    [rows, { rows: ratings }] = await Promise.all([fetchRows(), withAuth((t) => listRatings(t, 'select=*&limit=5000'))]);
+    let p;
+    [rows, { rows: ratings }, p] = await Promise.all([fetchRows(), withAuth((t) => listRatings(t, 'select=*&limit=5000')),
+      withAuth((t) => listPendingForMe(t)).catch(() => [])]);
+    // 다른 선생님이 매기고 나를 기다리는 함께 채점 글씨(번호만). 다음 세트 맨 앞에 온다
+    pending = new Set((p || []).map((x) => (typeof x === 'string' ? x : Object.values(x)[0])));
   } catch { $('toast').textContent = '불러오지 못했어요. 인터넷을 확인해 주세요.'; return; }
   byId.clear(); for (const r of rows) byId.set(r.id, r);
   $('toast').textContent = '';
@@ -127,13 +131,13 @@ function rebuildQueue() {
   if (left.length < need) {
     const used = new Set((items || []).map((it) => it.id));
     for (let k = 1; k < s.no; k++) for (const it of store.get(setKey(k), [])) used.add(it.id);
-    const more = buildQueue({ rows, me: me.user_id, raters, ratedByMe: mine, exclude: used, size: need - left.length }).picked
+    const more = buildQueue({ rows, me: me.user_id, raters, ratedByMe: mine, ratedByOthers: pending, exclude: used, size: need - left.length }).picked
       .map(({ id, ch, band, reason, common }) => ({ id, ch, band, reason, common }));
     items = (items || []).concat(more); left = left.concat(more);
     if (setStarted) store.set(setKey(s.no), items);
   }
   queue = left.map((it) => ({ ...byId.get(it.id), ...it })); qi = 0;
-  const res = buildQueue({ rows, me: me.user_id, raters, ratedByMe: mine, size: 0 });
+  const res = buildQueue({ rows, me: me.user_id, raters, ratedByMe: mine, ratedByOthers: pending, size: 0 });
   $('goal').textContent = res.leftToTarget ? `모든 글자 5개까지 남은 채점 ${res.leftToTarget}개` : '모든 글자가 5개를 채웠어요';
   showItem();
 }
@@ -238,16 +242,18 @@ $('rubricTable').append(...RUBRIC.map((r) => el('tr', {}, el('td', {}, el('b', {
 const anchorCache = new Map();
 async function anchors(ch) {
   if (!anchorCache.has(ch)) {
-    const q = new URLSearchParams({ select: 'dev_grade,strokes', ch: `eq.${ch}`, dev_grade: 'not.is.null', prep_step: 'is.null', order: 'dev_labeled_at.desc', limit: '60' });
+    const q = new URLSearchParams({ select: 'dev_grade,strokes,dev_note', ch: `eq.${ch}`, dev_grade: 'not.is.null', prep_step: 'is.null', order: 'dev_labeled_at.desc', limit: '80' });
     anchorCache.set(ch, withAuth((t) => listAttempts(t, q.toString())).then((r) => r.rows).catch(() => []));
   }
   const list = await anchorCache.get(ch);
   if (cur?.ch !== ch) return;
   const box = $('anchors'); box.replaceChildren();
   for (const [g] of GRADES) {
-    const a = list.find((r) => r.dev_grade === g);
+    // 두 선생님이 같은 등급을 줬거나(일치) 이야기해서 정한(합의) 글씨를 먼저 보여 준다
+    const agreed = (r) => /^(합의|일치):/.test(r.dev_note || '');
+    const a = list.find((r) => r.dev_grade === g && agreed(r)) || list.find((r) => r.dev_grade === g);
     const cv = el('canvas');
-    box.append(el('div', { className: 'anchor' }, cv, el('b', { textContent: g }), a ? '' : '없음'));
+    box.append(el('div', { className: 'anchor' }, cv, el('b', { textContent: g }), !a ? '없음' : agreed(a) ? el('span', { className: 'agreed', textContent: '함께 정함' }) : '한 명'));
     if (a) requestAnimationFrame(() => draw(cv, a.strokes, { numbers: false }));
   }
 }
@@ -331,7 +337,7 @@ async function finalize(id) {
   ratings = ratings.filter((x) => x.attempt_id !== id).concat(rs);
   if (rs.length < 2) return ' · 함께 채점: 다른 선생님을 기다려요';
   if (rs.every((x) => x.grade === rs[0].grade)) {
-    const notes = rs.filter((x) => x.note).map((x) => `${nameOf(x.rater)}: ${x.note}`).join(' / ') || null;
+    const notes = [`일치: ${rs.map((x) => nameOf(x.rater)).join('·')} ${gradeName(rs[0].grade)}`, ...rs.filter((x) => x.note).map((x) => `${nameOf(x.rater)}: ${x.note}`)].join(' / ');
     await patchAttempt(id, attemptPatch({ ...rs[0], score: rs.every((x) => x.score != null) ? Math.round(rs.reduce((a, x) => a + x.score, 0) / rs.length) : null }, me.user_id, notes));
     return ' · 다른 선생님과 등급이 같아요 ✓';
   }
@@ -365,6 +371,47 @@ function openTab(tab) {
   $('rateView').hidden = tab !== 'rate'; $('compareView').hidden = tab !== 'compare';
   if (tab === 'compare') renderCompare();
 }
+// 자세히 견주기: 나와 다른 선생님 한 분씩
+const ISSUE_NAME = (c) => (c === 'NONE' ? '문제 없음' : c === 'EXCLUDE' ? '채점 제외' : LABEL_BY_CODE[c]?.name || c);
+function renderDetail() {
+  const box = $('detail'); box.replaceChildren();
+  for (const o of raters.filter((r) => r.user_id !== me.user_id)) {
+    const d = compareDetail(ratings, me.user_id, o.user_id, (id) => byId.get(id)?.ch);
+    const sec = el('div', { className: 'panel', style: 'margin-bottom:12px' }, el('h3', { textContent: `${me.display_name} ↔ ${o.display_name} · 함께 매긴 글씨 ${d.n}개` }));
+    box.append(sec);
+    if (!d.n) { sec.append(el('p', { className: 'muted', textContent: '아직 둘 다 매긴 글씨가 없어요. 함께 채점 글씨가 쌓이면 여기에 나와요.' })); continue; }
+    // 한 줄 요약: 카파와 엄격도
+    const k = d.kappa, h = d.harsh;
+    const kSay = k == null ? '—' : k >= 0.8 ? '아주 잘 맞음' : k >= 0.6 ? '잘 맞음' : k >= 0.4 ? '보통' : '기준을 맞춰야 함';
+    const hSay = h == null || Math.abs(h) < 0.25 ? '두 분 기준이 비슷해요' : h > 0 ? `${o.display_name} 선생님이 평균 ${h.toFixed(1)}등급 더 엄하게 줘요` : `${me.display_name} 선생님이 평균 ${(-h).toFixed(1)}등급 더 엄하게 줘요`;
+    sec.append(el('div', { className: 'stats' },
+      el('div', { className: 'stat' }, el('small', { textContent: '가중 카파(우연을 뺀 일치도)' }), el('b', { textContent: k == null ? '—' : k.toFixed(2) }), el('span', { className: 'muted', textContent: `${kSay} · 0.6 이상이면 잘 맞음` })),
+      el('div', { className: 'stat' }, el('small', { textContent: '누가 더 엄한가' }), el('b', { textContent: h == null ? '—' : `${h > 0 ? '+' : ''}${h.toFixed(2)}등급` }), el('span', { className: 'muted', textContent: hSay }))));
+    // 등급 맞대기 표
+    const t = el('table', { className: 'mx' });
+    t.append(el('tr', {}, el('th', { textContent: `${me.display_name} ↓ / ${o.display_name} →` }), ...GRADE_KEYS.map((g) => el('th', { textContent: gradeName(g) }))));
+    for (const g of GRADE_KEYS) {
+      const rowN = GRADE_KEYS.reduce((a, h2) => a + d.matrix[g][h2], 0); if (!rowN && g === 'X') continue;
+      t.append(el('tr', {}, el('th', { textContent: gradeName(g) }), ...GRADE_KEYS.map((h2) => {
+        const n = d.matrix[g][h2];
+        return el('td', { className: !n ? 'z' : g === h2 ? 'eq' : 'ne', textContent: n || '·' });
+      })));
+    }
+    sec.append(el('h3', { textContent: '등급 맞대기 표 (대각선 초록 = 같은 등급, 주황 = 갈린 곳)' }), el('div', { style: 'overflow-x:auto' }, t));
+    // 문제별·묶음별
+    const iss = Object.entries(d.byIssue).sort((a, b) => b[1].n - a[1].n);
+    sec.append(el('h3', { textContent: '가장 큰 문제별: 한 분이라도 고른 글씨 중 둘 다 고른 비율' }),
+      el('div', { className: 'bars' }, ...iss.map(([c, e]) => bar(ISSUE_NAME(c), e.both, e.n))));
+    sec.append(el('h3', { textContent: '글자 묶음별 등급 일치' }),
+      el('div', { className: 'bars' }, ...Object.entries(d.byGroup).map(([g, e]) => bar(g, e.same, e.n))));
+  }
+}
+function bar(label, k, n) {
+  const pct = n ? Math.round((100 * k) / n) : 0;
+  return el('div', { className: 'bar1' }, el('span', { textContent: label }),
+    el('span', { className: 'track' }, el('span', { className: `fill ${pct >= 70 ? 'good' : pct >= 40 ? 'mid' : 'low'}`, style: `width:${pct}%` })),
+    el('span', { className: 'num', textContent: `${pct}% (${k}/${n})` }));
+}
 async function renderCompare() {
   try { ({ rows: ratings } = await withAuth((t) => listRatings(t, 'select=*&limit=5000'))); } catch {}
   const cmp = compareRatings(ratings);
@@ -374,6 +421,7 @@ async function renderCompare() {
     stat('함께 매긴 글씨', `${cmp.n}개`, '나와 다른 선생님이 모두 매긴 것'),
     stat('등급이 같음', cmp.n ? `${cmp.sameGrade}%` : '—', cmp.n ? `1등급 차이까지 ${cmp.withinOne}%` : ''),
     stat('가장 큰 문제가 같음', cmp.n ? `${cmp.sameIssue}%` : '—'));
+  renderDetail();
   const open = cmp.pairs.filter((p) => !p.same && !byId.get(p.attempt_id)?.dev_labeled_at);
   const box = $('disputes');
   if (!open.length) { box.replaceChildren(el('p', { className: 'muted', textContent: cmp.n ? '맞출 글씨가 없어요. 모두 같은 등급이거나 이미 맞췄어요.' : '아직 함께 매긴 글씨가 없어요.' })); return; }

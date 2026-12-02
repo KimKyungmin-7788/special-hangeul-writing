@@ -114,3 +114,37 @@ export function attemptPatch(rating, uid, note = null) {
     dev_labeled_at: new Date().toISOString(), dev_by: uid, batch_id: null,
   };
 }
+
+// 나와 다른 교사 한 명을 자세히 견준다. ratings: 보이는 hw_ratings 줄, chOf(id) → 글자
+export const GRADE_KEYS = ['S', 'A', 'B', 'C', 'F', 'X'];
+const GROUP_OF = {};
+for (const [g, name] of [['consonant', '자음'], ['vowel', '모음'], ['syllable', '가나다'], ['syllableH', '고구그']]) for (const ch of listChars(g)) GROUP_OF[ch] = name;
+export function compareDetail(ratings, me, other, chOf = () => null) {
+  const by = new Map();
+  for (const r of ratings) if (r.rater === me || r.rater === other) (by.get(r.attempt_id) || by.set(r.attempt_id, {}).get(r.attempt_id))[r.rater === me ? 'a' : 'b'] = r;
+  const pairs = [...by.entries()].filter(([, p]) => p.a && p.b).map(([id, p]) => ({ id, a: p.a, b: p.b, ch: chOf(id) }));
+  // 등급 맞대기 표: matrix[내 등급][상대 등급]
+  const matrix = Object.fromEntries(GRADE_KEYS.map((g) => [g, Object.fromEntries(GRADE_KEYS.map((h) => [h, 0]))]));
+  for (const p of pairs) matrix[p.a.grade][p.b.grade]++;
+  // 엄격도: 상대가 나보다 평균 몇 등급 낮게(+) 주는가
+  const graded = pairs.filter((p) => p.a.grade in ORDER && p.b.grade in ORDER);
+  const harsh = graded.length ? graded.reduce((s, p) => s + ORDER[p.b.grade] - ORDER[p.a.grade], 0) / graded.length : null;
+  // 가중 카파(제곱 가중, S~F 다섯 등급)
+  let kappa = null;
+  if (graded.length >= 2) {
+    const k = 5, N = graded.length, O = Array.from({ length: k }, () => Array(k).fill(0));
+    for (const p of graded) O[ORDER[p.a.grade]][ORDER[p.b.grade]]++;
+    const row = O.map((r) => r.reduce((x, y) => x + y, 0)), col = O[0].map((_, j) => O.reduce((x, r) => x + r[j], 0));
+    let num = 0, den = 0;
+    for (let i = 0; i < k; i++) for (let j = 0; j < k; j++) { const w = ((i - j) ** 2) / ((k - 1) ** 2); num += w * O[i][j]; den += w * (row[i] * col[j]) / N; }
+    kappa = den ? 1 - num / den : 1;
+  }
+  // 문제별: 둘 중 한 명이라도 고른 글씨에서 둘 다 고른 비율
+  const iss = (r) => (r.grade === 'X' ? 'EXCLUDE' : (r.main_issue || 'NONE').replace('!', ''));
+  const byIssue = {};
+  for (const p of pairs) for (const c of new Set([iss(p.a), iss(p.b)])) { const e = (byIssue[c] ||= { n: 0, both: 0 }); e.n++; if (iss(p.a) === iss(p.b)) e.both++; }
+  // 글자 묶음별 등급 일치
+  const byGroup = {};
+  for (const p of pairs) { const g = GROUP_OF[p.ch] || '기타'; const e = (byGroup[g] ||= { n: 0, same: 0 }); e.n++; if (p.a.grade === p.b.grade) e.same++; }
+  return { n: pairs.length, matrix, harsh, kappa, byIssue, byGroup };
+}
