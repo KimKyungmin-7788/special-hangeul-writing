@@ -26,7 +26,7 @@
 | `src/strokes-vowels.js` | 모음별 획 데이터 |
 | `src/engine.js` | 채점 엔진 `evaluate`, 획 하나 즉시 확인 `checkStroke` |
 | `src/feedback-ko.js` | 채점 결과를 학생용 한국어 문장으로 |
-| `demo/` | 엔진 확인용 연습 화면, 글씨 채점실(`dev.html`), 서버 연결(`server.js`) |
+| `demo/` | 엔진 확인용 연습 화면, 글씨 채점실(`dev.html`, 운영자용·'📊 현황' 표), 함께 채점(`grade.html`, `/grade`: 교사 여러 명이 이름으로 로그인해 등급 + 가장 큰 문제를 매기고 서로 비교), 서버 연결(`server.js`) |
 | `test/engine.test.js` | 골든 테스트 |
 | `tools/export-features.mjs` | 표본마다 엔진 측정값·교사 점수·교사가 고른 문제를 CSV 한 줄로 (`npm run features > features.csv`) |
 | `test/samples/` | 교사가 점수를 매긴 실제 글씨 표본. 연습 화면에서 모아 내려받은 파일을 넣는다(평균 차이 8점 이하, 하나하나 15점 이하) |

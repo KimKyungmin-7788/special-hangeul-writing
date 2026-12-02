@@ -8,6 +8,10 @@
     {
       "source": "/dev",
       "destination": "/demo/dev"
+    },
+    {
+      "source": "/grade",
+      "destination": "/demo/grade"
     }
   ],
   "headers": [

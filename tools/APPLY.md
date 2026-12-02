@@ -7,6 +7,13 @@
 - 자동 처리는 **데이터·기준표·보고서만** 바꾼다. 엔진 채점 규칙(`src/engine.js`)은 바꾸지 않고 보고서에 제안만 적는다.
   규칙 변경은 개발자(운영자)가 보고서를 보고 승인한 뒤에 한다. 수업 중인 학생 점수가 예고 없이 바뀌지 않게 하려는 것.
 
+교사 여러 명이 `/grade`(함께 채점)에서 매긴 것도 같은 칸(`dev_*`)으로 들어온다. 함께 채점 글씨 중 교사끼리 등급이 달라 아직 합의하지 않은 것은 `dev_*`가 비어 있어 반영되지 않는다.
+보고서에 함께 채점 일치율을 적는다:
+```sql
+select count(*) pairs, count(*) filter (where g1 = g2) same from (
+  select attempt_id, min(grade) g1, max(grade) g2 from public.hw_ratings group by attempt_id having count(*) >= 2) t;
+```
+
 ## 1. 처리할 묶음 찾기
 ```sql
 select id, created_at, item_count from public.hw_batches where status = 'submitted' order by created_at;

@@ -1,0 +1,340 @@
+// 함께 채점(/grade): 교사 여러 명이 이름으로 로그인해 오늘 몫의 글씨를 등급 + 가장 큰 문제 하나로 매기고, 서로 비교한다.
+// 매긴 것은 hw_ratings(교사마다 한 줄)에 저장하고, 엔진 표본 칸(hw_attempts.dev_*)에는
+//  - 혼자 맡은 글씨: 바로
+//  - 함께 채점 글씨: 모두 같은 등급이면 바로, 다르면 '서로 비교'에서 최종 등급을 고른 뒤
+// 들어간다. 그래서 매일 반영 절차(tools/APPLY.md)는 그대로다.
+import { getTemplate } from '../src/engine.js';
+import { LABELS, LABEL_BY_CODE } from '../src/labels.js';
+import { RUBRIC } from './rubric.js';
+import { auth, nameToEmail, listRaters, listRatings, saveRating, listAttempts, updateAttempt, submitBatch } from './server.js';
+import { buildQueue, compareRatings, attemptPatch, isCommon, gradeOf, GRADE_REP, DAILY } from './grade-queue.js';
+
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const GRADES = [['S', '90~100', '바르게'], ['A', '80~89', '작은 흠'], ['B', '70~79', '고칠 점 뚜렷'], ['C', '60~69', '여러 문제'], ['F', '0~59', '크게 틀림']];
+const issueName = (code) => { if (!code) return '문제 없음'; const strong = code.endsWith('!'); const n = LABEL_BY_CODE[code.replace('!', '')]?.name || code; return n + (strong ? '(뚜렷)' : ''); };
+const gradeName = (g) => (g === 'X' ? '채점 제외' : g);
+
+// ---------- 로그인(이 탭에만) ----------
+const SESSION_KEY = 'hw-grade-session';
+let session = null;
+try { session = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null'); } catch {}
+const saveSession = (s) => { session = s; try { s ? sessionStorage.setItem(SESSION_KEY, JSON.stringify(s)) : sessionStorage.removeItem(SESSION_KEY); } catch {} };
+const fromToken = (t) => ({ access: t.access_token, refresh: t.refresh_token, exp: Date.now() + (t.expires_in - 60) * 1000, uid: t.user?.id });
+async function token() {
+  if (!session) throw Object.assign(new Error('login'), { status: 401 });
+  if (Date.now() > session.exp) saveSession(fromToken(await auth.refresh(session.refresh)));
+  return session.access;
+}
+async function withAuth(fn) {
+  try { return await fn(await token()); } catch (e) {
+    if (e.status === 401 || e.message === 'login') { saveSession(null); showLogin('다시 로그인해 주세요.'); }
+    throw e;
+  }
+}
+function showLogin(msg = '') {
+  $('login').hidden = false; $('app').hidden = true; $('logout').hidden = true; $('sendBtn').hidden = true; $('who').textContent = '';
+  $('loginErr').textContent = msg; $('name').focus();
+}
+$('loginBtn').onclick = async () => {
+  const name = $('name').value.trim(); $('loginErr').textContent = '';
+  if (!name || !$('password').value) { $('loginErr').textContent = '이름과 비밀번호를 넣어 주세요.'; return; }
+  $('loginBtn').disabled = true;
+  try { saveSession(fromToken(await auth.signIn(name.includes('@') ? name : nameToEmail(name), $('password').value))); $('password').value = ''; enter(); }
+  catch { $('loginErr').textContent = '이름이나 비밀번호가 맞지 않아요.'; }
+  finally { $('loginBtn').disabled = false; }
+};
+$('password').onkeydown = (e) => { if (e.key === 'Enter') $('loginBtn').click(); };
+$('logout').onclick = async () => { if (session) await auth.signOut(session.access); saveSession(null); showLogin(); };
+
+// ---------- 상태 ----------
+let raters = [], me = null, rows = [], ratings = [], queue = [], qi = 0, extra = 0;
+const byId = new Map();
+const nameOf = (uid) => raters.find((r) => r.user_id === uid)?.display_name || '다른 선생님';
+const isToday = (s) => new Date(s).toDateString() === new Date().toDateString();
+
+async function enter() {
+  try {
+    raters = await withAuth((t) => listRaters(t));
+    me = raters.find((r) => r.user_id === session.uid) || null;
+  } catch { return; }
+  if (!me) { saveSession(null); showLogin('채점 선생님으로 등록된 이름이 아니에요.'); return; }
+  $('login').hidden = true; $('app').hidden = false; $('logout').hidden = false;
+  document.activeElement?.blur(); // 숨긴 비밀번호 칸에 커서가 남으면 숫자키·Enter가 안 먹는다
+  $('who').textContent = `${me.display_name} 선생님`;
+  await reload();
+}
+
+async function fetchRows() {
+  const out = [];
+  for (let off = 0; off < 20000; off += 1000) {
+    const q = new URLSearchParams({ select: 'id,ch,writer,engine_score,dev_score,dev_labeled_at,created_at,batch_id', prep_step: 'is.null', order: 'created_at.asc', limit: '1000', offset: String(off) });
+    const { rows: r } = await withAuth((t) => listAttempts(t, q.toString()));
+    out.push(...r); if (r.length < 1000) break;
+  }
+  return out;
+}
+async function reload() {
+  $('toast').textContent = '불러오는 중…';
+  try {
+    [rows, { rows: ratings }] = await Promise.all([fetchRows(), withAuth((t) => listRatings(t, 'select=*&limit=5000'))]);
+  } catch { $('toast').textContent = '불러오지 못했어요. 인터넷을 확인해 주세요.'; return; }
+  byId.clear(); for (const r of rows) byId.set(r.id, r);
+  $('toast').textContent = '';
+  rebuildQueue();
+  renderSend();
+}
+function myRatings() { return ratings.filter((r) => r.rater === me.user_id); }
+function rebuildQueue() {
+  const mine = new Set(myRatings().map((r) => r.attempt_id));
+  const res = buildQueue({ rows, me: me.user_id, raters, ratedByMe: mine });
+  queue = res.picked; qi = 0;
+  $('left').textContent = res.candidates;
+  $('goal').textContent = res.leftToTarget ? `모든 글자 5개까지 남은 채점 ${res.leftToTarget}개` : '모든 글자가 5개를 넘었어요';
+  renderProgress();
+  showItem();
+}
+function renderProgress() {
+  const n = myRatings().filter((r) => isToday(r.updated_at || r.created_at)).length;
+  $('today').textContent = n; $('daily').textContent = DAILY + extra; $('todayBar').max = DAILY + extra; $('todayBar').value = Math.min(n, DAILY + extra);
+  return n;
+}
+
+// ---------- 그리기 ----------
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+function draw(cv, strokes, { upTo = Infinity, guideCh = null, numbers = true } = {}) {
+  const c = cv.getContext('2d'), dpr = window.devicePixelRatio || 1, w = cv.clientWidth || 120;
+  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(w * dpr); }
+  c.setTransform(w * dpr, 0, 0, w * dpr, 0, 0); c.clearRect(0, 0, 1, 1);
+  const line = (pts, color, lw, dash) => {
+    if (!pts.length) return;
+    c.save(); if (dash) c.setLineDash(dash); c.strokeStyle = color; c.lineWidth = lw; c.lineCap = 'round'; c.lineJoin = 'round';
+    c.beginPath(); c.moveTo(pts[0].x, pts[0].y); for (const p of pts.slice(1)) c.lineTo(p.x, p.y); if (pts.length === 1) c.lineTo(pts[0].x + 0.001, pts[0].y);
+    c.stroke(); c.restore();
+  };
+  const dot = (p, color, r, label) => {
+    c.fillStyle = color; c.beginPath(); c.arc(p.x, p.y, r, 0, Math.PI * 2); c.fill();
+    if (label) { c.fillStyle = '#fff'; c.font = `bold ${r * 1.25}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(label, p.x, p.y + 0.001); }
+  };
+  line([{ x: 0.5, y: 0 }, { x: 0.5, y: 1 }], css('--line'), 0.004, [0.015, 0.015]);
+  line([{ x: 0, y: 0.5 }, { x: 1, y: 0.5 }], css('--line'), 0.004, [0.015, 0.015]);
+  const tpl = guideCh && getTemplate(guideCh);
+  if (tpl) {
+    tpl.strokes.forEach((s) => line(s.points, css('--guide'), 0.07));
+    if (numbers) tpl.strokes.forEach((s, i) => dot(s.points[0], 'rgba(59, 91, 219, 0.4)', 0.02, String(i + 1)));
+  }
+  const t0 = strokes[0]?.[0]?.[2] ?? 0;
+  strokes.forEach((s, i) => {
+    const pts = [];
+    for (let k = 0; k < s.length; k++) {
+      const at = (s[k][2] ?? k * 16) - t0;
+      if (at > upTo) break;
+      pts.push({ x: s[k][0], y: s[k][1] });
+    }
+    if (!pts.length) return;
+    line(pts, css('--ink'), 0.035);
+    if (numbers) dot(pts[0], css('--warn'), 0.024, String(i + 1));
+  });
+}
+let raf = null;
+function play(cv, strokes, guideCh) {
+  cancelAnimationFrame(raf);
+  const t0 = strokes[0]?.[0]?.[2] ?? 0, end = Math.max(0, ...strokes.flat().map((p, k) => (p[2] ?? k * 16) - t0));
+  const total = Math.min(end, 8000), speed = end > 8000 ? end / 8000 : 1; // 길면 8초 안에
+  const start = performance.now();
+  const step = (now) => {
+    const t = (now - start) * speed;
+    draw(cv, strokes, { upTo: t, guideCh });
+    if (t < end) raf = requestAnimationFrame(step);
+  };
+  if (!total) draw(cv, strokes, { guideCh }); else raf = requestAnimationFrame(step);
+}
+
+// ---------- 채점 화면 ----------
+let cur = null, pick = { grade: null, issue: undefined };
+const grades = $('grades');
+for (const [g, range, say] of GRADES) {
+  const b = el('button', { className: 'g', type: 'button' }, el('b', { textContent: g }), el('small', { textContent: range }), el('small', { textContent: say }));
+  b.dataset.g = g; b.setAttribute('aria-pressed', 'false'); b.onclick = () => setGrade(g); grades.append(b);
+}
+const xb = el('button', { className: 'g x', type: 'button', textContent: '채점 제외', title: '낙서·장난·실수로 찍혀 평가할 수 없음' });
+xb.dataset.g = 'X'; xb.setAttribute('aria-pressed', 'false'); xb.onclick = () => setGrade('X'); grades.append(xb);
+function setGrade(g) {
+  pick.grade = g;
+  grades.querySelectorAll('.g').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.g === g)));
+  // 바르게(S)면 '문제 없음'을 미리 골라 둔다
+  if (g === 'S' && pick.issue === undefined) setIssue(null);
+  updateSave();
+}
+const issues = $('issues');
+const chip = (code, name, def) => { const b = el('button', { className: 'chip', type: 'button', textContent: name, title: def || '' }); b.dataset.code = code ?? ''; b.onclick = () => setIssue(code); return b; };
+issues.append(chip(null, '문제 없음'), ...LABELS.map((l) => chip(l.code, l.name, l.def)));
+function setIssue(code) {
+  pick.issue = code;
+  issues.querySelectorAll('.chip').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.code === (code ?? ''))));
+  $('strongBox').hidden = !(code && LABEL_BY_CODE[code]?.severity);
+  if ($('strongBox').hidden) $('strong').checked = false;
+  updateSave();
+}
+function updateSave() { $('save').disabled = !cur || !pick.grade || (pick.grade !== 'X' && pick.issue === undefined); }
+$('score').oninput = () => { const v = Number($('score').value); if ($('score').value !== '' && v >= 0 && v <= 100) setGrade(gradeOf(v)); };
+
+// 등급 기준표(채점실 기준표에서 줄 이름·점수 범위·짧은 설명)
+$('rubricTable').append(...RUBRIC.map((r) => el('tr', {}, el('td', {}, el('b', { textContent: r.name }), el('br'), r.short), el('td', { textContent: r.band[0] == null ? '—' : `${r.band[0]}~${r.band[1]}` }))));
+
+const anchorCache = new Map();
+async function anchors(ch) {
+  if (!anchorCache.has(ch)) {
+    const q = new URLSearchParams({ select: 'dev_grade,strokes', ch: `eq.${ch}`, dev_grade: 'not.is.null', prep_step: 'is.null', order: 'dev_labeled_at.desc', limit: '60' });
+    anchorCache.set(ch, withAuth((t) => listAttempts(t, q.toString())).then((r) => r.rows).catch(() => []));
+  }
+  const list = await anchorCache.get(ch);
+  if (cur?.ch !== ch) return;
+  const box = $('anchors'); box.replaceChildren();
+  for (const [g] of GRADES) {
+    const a = list.find((r) => r.dev_grade === g);
+    const cv = el('canvas');
+    box.append(el('div', { className: 'anchor' }, cv, el('b', { textContent: g }), a ? '' : '없음'));
+    if (a) requestAnimationFrame(() => draw(cv, a.strokes, { numbers: false }));
+  }
+}
+
+async function showItem() {
+  cancelAnimationFrame(raf);
+  const n = renderProgress();
+  const doneToday = n >= DAILY + extra;
+  $('work').hidden = doneToday || qi >= queue.length; $('done').hidden = !$('work').hidden;
+  if (!doneToday && qi >= queue.length) $('done').querySelector('b').textContent = '지금 맡을 글씨가 없어요.';
+  if ($('work').hidden) { cur = null; return; }
+  const item = queue[qi];
+  cur = null; pick = { grade: null, issue: undefined };
+  grades.querySelectorAll('.g').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+  issues.querySelectorAll('.chip').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+  $('strongBox').hidden = true; $('score').value = ''; $('note').value = ''; $('strong').checked = false;
+  $('ch').textContent = item.ch; $('why').textContent = item.common ? `함께 채점 · ${item.reason}` : item.reason;
+  $('why').className = `why${item.common ? ' common' : ''}`;
+  $('meta').textContent = '불러오는 중…';
+  let full;
+  try {
+    const q = new URLSearchParams({ select: 'id,ch,writer,device,motor_support,strokes,engine_score', id: `eq.${item.id}` });
+    [full] = (await withAuth((t) => listAttempts(t, q.toString()))).rows;
+  } catch { $('meta').textContent = '글씨를 불러오지 못했어요.'; return; }
+  if (!full) { qi++; showItem(); return; }
+  cur = { ...item, ...full };
+  $('meta').textContent = `${full.writer} · ${{ finger: '손가락', pen: '펜', board: '전자칠판' }[full.device] || full.device}${full.motor_support ? ' · 운동 지원' : ''}`;
+  play($('cv'), full.strokes, $('guide').checked ? full.ch : null);
+  anchors(full.ch);
+  updateSave();
+}
+$('replay').onclick = () => cur && play($('cv'), cur.strokes, $('guide').checked ? cur.ch : null);
+$('guide').onchange = () => cur && draw($('cv'), cur.strokes, { guideCh: $('guide').checked ? cur.ch : null });
+$('skip').onclick = () => { qi++; showItem(); };
+$('moreBtn').onclick = () => { extra += DAILY; if (qi >= queue.length) rebuildQueue(); else showItem(); };
+
+$('save').onclick = async () => {
+  if ($('save').disabled) return;
+  const item = cur; $('save').disabled = true;
+  const sv = $('score').value === '' ? null : Math.max(0, Math.min(100, Math.round(Number($('score').value))));
+  const issue = pick.grade === 'X' || !pick.issue ? null : pick.issue + ($('strong').checked ? '!' : '');
+  const row = { attempt_id: item.id, rater: me.user_id, grade: pick.grade, score: pick.grade === 'X' ? null : sv, main_issue: issue, note: $('note').value.trim() || null };
+  let saved;
+  try { [saved] = await withAuth((t) => saveRating(t, row)); } catch { $('toast').textContent = '저장하지 못했어요. 인터넷을 확인해 주세요.'; updateSave(); return; }
+  ratings = ratings.filter((r) => !(r.attempt_id === item.id && r.rater === me.user_id)).concat(saved || { ...row, updated_at: new Date().toISOString() });
+  let msg = `저장했어요 · 앱 점수 ${item.engine_score}점(${gradeOf(item.engine_score)})`;
+  try { msg += await finalize(item.id); } catch { msg += ' · 표본 칸에 넣지 못했어요(다음에 다시 시도)'; }
+  $('toast').textContent = msg;
+  qi++; showItem(); renderSend();
+};
+document.addEventListener('keydown', (e) => {
+  const a = document.activeElement;
+  if ($('rateView').hidden || $('work').hidden || (/INPUT|TEXTAREA/.test(a?.tagName) && a.offsetParent !== null && a.type !== 'checkbox')) return;
+  const i = '12345'.indexOf(e.key); if (i >= 0) { setGrade(GRADES[i][0]); e.preventDefault(); }
+  if (e.key === 'Enter' && !$('save').disabled) { e.preventDefault(); $('save').click(); }
+});
+
+// 엔진 표본 칸에 넣기: 혼자 맡은 글씨는 바로, 함께 채점은 모두 같은 등급일 때
+async function finalize(id) {
+  if (!isCommon(id)) {
+    const r = ratings.find((x) => x.attempt_id === id && x.rater === me.user_id);
+    await patchAttempt(id, attemptPatch(r, me.user_id, r.note ? `${me.display_name}: ${r.note}` : null));
+    return '';
+  }
+  const { rows: rs } = await withAuth((t) => listRatings(t, `select=*&attempt_id=eq.${id}`));
+  ratings = ratings.filter((x) => x.attempt_id !== id).concat(rs);
+  if (rs.length < 2) return ' · 함께 채점: 다른 선생님을 기다려요';
+  if (rs.every((x) => x.grade === rs[0].grade)) {
+    const notes = rs.filter((x) => x.note).map((x) => `${nameOf(x.rater)}: ${x.note}`).join(' / ') || null;
+    await patchAttempt(id, attemptPatch({ ...rs[0], score: rs.every((x) => x.score != null) ? Math.round(rs.reduce((a, x) => a + x.score, 0) / rs.length) : null }, me.user_id, notes));
+    return ' · 다른 선생님과 등급이 같아요 ✓';
+  }
+  return ' · 다른 선생님과 등급이 달라요 → "서로 비교"에서 맞춰요';
+}
+async function patchAttempt(id, patch) {
+  const [upd] = await withAuth((t) => updateAttempt(t, id, patch));
+  if (upd && byId.has(id)) Object.assign(byId.get(id), upd);
+}
+
+// ---------- 엔진에 보내기 ----------
+function renderSend() {
+  const n = rows.filter((r) => r.dev_score != null && !r.batch_id).length;
+  $('sendBtn').hidden = !n; $('sendBtn').textContent = `엔진에 보내기 (${n})`;
+  $('sendBtn').title = '채점을 묶어 보내면 매일 밤 9시 51분 반영 때 엔진 표본에 들어가요';
+}
+$('sendBtn').onclick = async () => {
+  $('sendBtn').disabled = true;
+  try {
+    const r = await withAuth((t) => submitBatch(t));
+    for (const x of rows) if (x.dev_score != null && !x.batch_id) x.batch_id = r.batch || 'sent';
+    $('toast').textContent = `${r.count}개를 보냈어요. 오늘 밤 반영돼요.`;
+  } catch { $('toast').textContent = '보내지 못했어요.'; }
+  $('sendBtn').disabled = false; renderSend();
+};
+
+// ---------- 서로 비교 ----------
+document.querySelectorAll('.tab').forEach((t) => { t.onclick = () => openTab(t.dataset.tab); });
+function openTab(tab) {
+  document.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-selected', String(t.dataset.tab === tab)));
+  $('rateView').hidden = tab !== 'rate'; $('compareView').hidden = tab !== 'compare';
+  if (tab === 'compare') renderCompare();
+}
+async function renderCompare() {
+  try { ({ rows: ratings } = await withAuth((t) => listRatings(t, 'select=*&limit=5000'))); } catch {}
+  const cmp = compareRatings(ratings);
+  const stat = (label, v, sub = '') => el('div', { className: 'stat' }, el('small', { textContent: label }), el('b', { textContent: v }), sub ? el('span', { className: 'muted', textContent: sub }) : '');
+  $('stats').replaceChildren(
+    stat('내가 매긴 글씨', `${myRatings().length}개`),
+    stat('함께 매긴 글씨', `${cmp.n}개`, '나와 다른 선생님이 모두 매긴 것'),
+    stat('등급이 같음', cmp.n ? `${cmp.sameGrade}%` : '—', cmp.n ? `1등급 차이까지 ${cmp.withinOne}%` : ''),
+    stat('가장 큰 문제가 같음', cmp.n ? `${cmp.sameIssue}%` : '—'));
+  const open = cmp.pairs.filter((p) => !p.same && !byId.get(p.attempt_id)?.dev_labeled_at);
+  const box = $('disputes');
+  if (!open.length) { box.replaceChildren(el('p', { className: 'muted', textContent: cmp.n ? '맞출 글씨가 없어요. 모두 같은 등급이거나 이미 맞췄어요.' : '아직 함께 매긴 글씨가 없어요.' })); return; }
+  box.replaceChildren(el('p', { className: 'muted', textContent: '불러오는 중…' }));
+  let strokes = [];
+  try { strokes = (await withAuth((t) => listAttempts(t, `select=id,ch,strokes,engine_score&id=in.(${open.map((p) => p.attempt_id).join(',')})`))).rows; } catch {}
+  box.replaceChildren();
+  for (const p of open) {
+    const a = strokes.find((x) => x.id === p.attempt_id); if (!a) continue;
+    const cv = el('canvas');
+    const pickRow = el('div', { className: 'pick' }, ...['S', 'A', 'B', 'C', 'F', 'X'].map((g) => {
+      const b = el('button', { type: 'button', textContent: gradeName(g), title: `최종 등급 ${gradeName(g)}` });
+      b.onclick = async () => {
+        const base = p.ratings.find((r) => r.grade === g) || p.ratings[0];
+        const note = `합의: ${p.ratings.map((r) => `${nameOf(r.rater)} ${gradeName(r.grade)}`).join(' · ')} → ${gradeName(g)}`;
+        try { await patchAttempt(p.attempt_id, attemptPatch({ ...base, grade: g, score: null, main_issue: g === 'X' ? null : base.main_issue }, me.user_id, note)); card.remove(); renderSend(); }
+        catch { b.textContent = '다시'; }
+      };
+      return b;
+    }));
+    const card = el('div', { className: 'card' }, cv, el('div', {},
+      el('b', { textContent: a.ch, style: 'font-size:22px' }), el('span', { className: 'muted', textContent: `  앱 ${a.engine_score}점(${gradeOf(a.engine_score)})` }),
+      el('div', { className: 'who' }, ...p.ratings.map((r) => el('div', {}, el('b', { textContent: nameOf(r.rater) }), ` ${gradeName(r.grade)}${r.score != null ? ` (${r.score}점)` : ''} · ${issueName(r.main_issue)}${r.note ? ` · “${r.note}”` : ''}`))),
+      el('div', { className: 'muted', textContent: '최종 등급:' }), pickRow));
+    box.append(card);
+    requestAnimationFrame(() => draw(cv, a.strokes, { guideCh: a.ch }));
+  }
+}
+
+// ---------- 시작 ----------
+$('daily').textContent = DAILY;
+if (session) enter(); else showLogin();

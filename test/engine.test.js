@@ -460,3 +460,32 @@ test('채점실 현황: 글자 × 점수대별로 채점 전·표본을 센다',
   assert.equal(t['ㄷ'].C.server, 1);
   assert.equal(t['ㄷ'].F.todo + t['ㄷ'].F.server, 0);
 });
+
+test('함께 채점: 나눠 맡기·오늘 몫 고르기·비교·표본 칸', async () => {
+  const { buildQueue, isCommon, ownerOf, mineToRate, compareRatings, attemptPatch } = await import('../demo/grade-queue.js');
+  const raters = [{ user_id: 'u1', display_name: '김경민' }, { user_id: 'u2', display_name: '박진영' }];
+  const ids = Array.from({ length: 200 }, (_, i) => `${(i * 2654435761 % 4294967296).toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`);
+  // 모든 글씨는 함께 채점이거나 정확히 한 명 몫
+  for (const id of ids) assert.equal([mineToRate(id, 'u1', raters), mineToRate(id, 'u2', raters)].filter(Boolean).length, isCommon(id) ? 2 : 1);
+  const common = ids.filter(isCommon).length;
+  assert.ok(common > 20 && common < 60, `함께 채점 ${common}/200`);
+  assert.ok(ids.some((id) => !isCommon(id) && ownerOf(id, raters) === 'u2'));
+  // 표본이 많은 ㄱ보다 표본 없는 ㅏ를 먼저, 한 학생의 같은 글자는 처음·마지막만
+  const rows = ids.map((id, i) => ({ id, ch: i < 150 ? 'ㄱ' : 'ㅏ', writer: `초-3-0${i % 3 + 1}`, engine_score: [95, 85, 75, 65, 30][i % 5], dev_score: null, dev_labeled_at: null, created_at: `2026-11-${String(10 + (i % 20)).padStart(2, '0')}` }));
+  const { picked } = buildQueue({ rows, me: 'u1', raters, ratedByMe: new Set(), size: 6 });
+  assert.equal(picked[0].ch, 'ㅏ');
+  const seen = {}; for (const p of picked) seen[`${p.writer}|${p.ch}`] = (seen[`${p.writer}|${p.ch}`] || 0) + 1;
+  assert.ok(Object.values(seen).every((n) => n <= 2));
+  assert.ok(picked.every((p) => mineToRate(p.id, 'u1', raters)));
+  // 비교
+  const cmp = compareRatings([
+    { attempt_id: 'a', rater: 'u1', grade: 'B', main_issue: 'OVERSHOOT' }, { attempt_id: 'a', rater: 'u2', grade: 'C', main_issue: 'OVERSHOOT!' },
+    { attempt_id: 'b', rater: 'u1', grade: 'S', main_issue: null }, { attempt_id: 'b', rater: 'u2', grade: 'S', main_issue: null },
+    { attempt_id: 'c', rater: 'u1', grade: 'A', main_issue: null },
+  ]);
+  assert.deepEqual([cmp.n, cmp.sameGrade, cmp.withinOne, cmp.sameIssue], [2, 50, 100, 100]);
+  // 표본 칸: 등급만 → 대표 점수, 제외 → 점수 없음
+  assert.deepEqual([attemptPatch({ grade: 'B', score: null, main_issue: 'GAP!' }, 'u1').dev_score, attemptPatch({ grade: 'B', score: null, main_issue: 'GAP!' }, 'u1').dev_feedback], [75, 'GAP']);
+  const x = attemptPatch({ grade: 'X', score: null, main_issue: null }, 'u1');
+  assert.deepEqual([x.dev_score, x.dev_issues], [null, ['EXCLUDE']]);
+});
