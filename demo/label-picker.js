@@ -1,9 +1,9 @@
 // 평가 항목 고르기(채점실·연습 화면 표본 칸이 같이 쓴다). 항목 정의는 src/labels.js
-//  - 문제 없음 / 4갈래 11개 / 채점 제외
+//  - 문제 없음 / 4갈래 12개 / 점수 대상 아님(낙서 · 잘못 찍힘)
 //  - 정도가 있는 항목(넘어감·안 닿음·획 모양·크기)은 누를 때마다 살짝 → 뚜렷 → 해제
 //  - withStar: 고른 항목 중 '학생에게 먼저 말할 것' ★ 하나
 //  - withTags: '획 모양'을 고르면 세부 이유(길이·기울기·떨림·꺾임·간격)를 덧붙일 수 있음
-import { LABELS, GROUPS, EXCLUDE, SHAPE_TAGS, parseLabel, primaryLabel } from '../src/labels.js';
+import { LABELS, GROUPS, EXCLUDE, EXCLUDE_KINDS, SHAPE_TAGS, parseLabel, primaryLabel } from '../src/labels.js';
 
 const CSS = `
 .lp { display: grid; gap: 8px; }
@@ -25,20 +25,21 @@ let cssAdded = false;
 
 export function createLabelPicker(box, { value = null, star = null, withStar = false, withTags = false, onChange = () => {} } = {}) {
   if (!cssAdded) { const st = document.createElement('style'); st.textContent = CSS; document.head.append(st); cssAdded = true; }
-  // 상태: none(문제 없음), excl(제외), sel(code → 0 꺼짐 / 1 살짝·켬 / 2 뚜렷), tags, star
+  // 상태: none(문제 없음), excl(점수 대상 아님: false 아님 · 'SCRIBBLE' 낙서 · 'MISTOUCH' 잘못 찍힘 · '' 예전 표시(까닭 모름)),
+  //       sel(code → 0 꺼짐 / 1 살짝·켬 / 2 뚜렷), tags, star
   const S = { none: false, excl: false, sel: {}, tags: new Set(), star };
   const set = (labels, st) => {
     S.none = Array.isArray(labels) && labels.length === 0; S.excl = false; S.sel = {}; S.tags = new Set(); S.star = st || null;
     for (const raw of labels || []) {
       const { code, strong, tag } = parseLabel(raw);
-      if (code === EXCLUDE.code) { S.excl = true; continue; }
+      if (code === EXCLUDE.code) { S.excl = tag || ''; continue; }
       if (tag) S.tags.add(tag);
       S.sel[code] = Math.max(S.sel[code] || 0, strong ? 2 : 1);
     }
     render();
   };
   const get = () => {
-    if (S.excl) return { labels: [EXCLUDE.code], star: null };
+    if (S.excl !== false) return { labels: [S.excl ? `${EXCLUDE.code}.${S.excl}` : EXCLUDE.code], star: null };
     if (S.none) return { labels: [], star: null };
     const out = [];
     for (const l of LABELS) {
@@ -60,8 +61,13 @@ export function createLabelPicker(box, { value = null, star = null, withStar = f
     const wrap = document.createElement('div'); wrap.className = 'lp';
     const top = document.createElement('div'); top.className = 'lp-row';
     top.append(
-      btn('문제 없음', S.none, 'none', () => { S.none = !S.none; if (S.none) { S.sel = {}; S.excl = false; S.tags.clear(); S.star = null; } }),
-      btn(EXCLUDE.name, S.excl, 'excl', () => { S.excl = !S.excl; if (S.excl) { S.sel = {}; S.none = false; S.tags.clear(); S.star = null; } }, `${EXCLUDE.name}: ${EXCLUDE.def}`));
+      btn('문제 없음', S.none, 'none', () => { S.none = !S.none; if (S.none) { S.sel = {}; S.excl = false; S.tags.clear(); S.star = null; } }));
+    // 점수 대상 아님: 까닭을 바로 고른다. 뭉개졌어도 쓰려고 한 글씨는 여기가 아니라 점수를 매긴다
+    const ex = document.createElement('span'); ex.className = 'lp-hint'; ex.textContent = `${EXCLUDE.name}:`; top.append(ex);
+    for (const k of EXCLUDE_KINDS) {
+      top.append(btn(k.name, S.excl === k.tag, 'excl', () => { S.excl = S.excl === k.tag ? false : k.tag; if (S.excl) { S.sel = {}; S.none = false; S.tags.clear(); S.star = null; } }, `${EXCLUDE.name} · ${k.name}: ${k.def}`));
+    }
+    if (S.excl === '') top.append(btn('예전 표시(까닭 모름)', true, 'excl', () => { S.excl = false; }, '예전 채점 제외 표시. 낙서나 잘못 찍힘으로 다시 골라 주세요'));
     wrap.append(top);
     for (const g of GROUPS) {
       const row = document.createElement('div'); row.className = 'lp-row';

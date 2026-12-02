@@ -4,7 +4,7 @@ import { evaluate, getTemplate, explainScore } from '../src/engine.js';
 import { ITEM_BY_ID, STEPS as PREP_STEPS, SHEET_W, parsePath, observe, stepTol } from '../src/prewrite.js';
 import { itemIcon } from './prep.js';
 import { ISSUE_NAMES_KO, speechKo, speechCase } from '../src/feedback-ko.js';
-import { LABELS, GROUPS as LABEL_GROUPS, EXCLUDE, isExcluded, LABEL_BY_CODE, parseLabel, labelCodes, engineToLabels, primaryLabel, migrateLabels, migrateFeedback } from '../src/labels.js';
+import { LABELS, GROUPS as LABEL_GROUPS, EXCLUDE, EXCLUDE_KINDS, isExcluded, LABEL_BY_CODE, parseLabel, labelCodes, engineToLabels, primaryLabel, migrateLabels, migrateFeedback } from '../src/labels.js';
 import { createLabelPicker } from './label-picker.js';
 import { auth, isAdmin, listAttempts, listBatches, submitBatch, updateAttempt, deleteAttempt } from './server.js';
 import { tally, renderStatus, fetchAllForStatus } from './dev-status.js';
@@ -26,6 +26,7 @@ const issueNames = (codes) => (codes && codes.length ? codes.map((c) => ISSUE_NA
 const labelNames = (labels) => {
   if (labels == null) return '표시 안 함';
   if (!labels.length) return '문제 없음';
+  if (isExcluded(labels)) { const t = parseLabel(labels[0]).tag; return `${EXCLUDE.name}${t ? ` · ${EXCLUDE_KINDS.find((k) => k.tag === t)?.name || t}` : ''}`; }
   return labels.map((s) => { const p = parseLabel(s); const n = LABEL_BY_CODE[p.code]?.name || p.code; return p.tag ? null : n + (p.strong ? '(뚜렷)' : ''); }).filter(Boolean).join(', ');
 };
 // 학생에게 할 말(엔진 문제 코드 → 평가 항목으로 보여 줌)
