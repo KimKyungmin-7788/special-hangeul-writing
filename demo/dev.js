@@ -6,7 +6,7 @@ import { itemIcon } from './prep.js';
 import { ISSUE_NAMES_KO, speechKo, speechCase } from '../src/feedback-ko.js';
 import { LABELS, GROUPS as LABEL_GROUPS, EXCLUDE, LABEL_BY_CODE, parseLabel, labelCodes, engineToLabels, primaryLabel, migrateLabels, migrateFeedback } from '../src/labels.js';
 import { createLabelPicker } from './label-picker.js';
-import { auth, isDev, listAttempts, listBatches, submitBatch, updateAttempt, deleteAttempt } from './server.js';
+import { auth, isAdmin, listAttempts, listBatches, submitBatch, updateAttempt, deleteAttempt } from './server.js';
 import { tally, renderStatus, fetchAllForStatus } from './dev-status.js';
 import { RUBRIC, RUBRIC_DATE, RUBRIC_SAMPLES, GRADES, PRECEDENTS, rubricFor } from './rubric.js';
 
@@ -48,33 +48,24 @@ async function token() {
 // 401이면 로그인 화면으로
 async function withAuth(fn) {
   try { return await fn(await token()); } catch (e) {
-    if (e.status === 401 || e.message === 'login') { saveSession(null); showLogin('다시 로그인해 주세요.'); }
+    if (e.status === 401 || e.message === 'login') { saveSession(null); showLogin(); }
     throw e;
   }
 }
 
-function showLogin(msg = '') {
-  $('login').hidden = false; $('app').hidden = true; $('me').hidden = true;
-  $('loginErr').textContent = msg; $('email').focus();
-}
+// 로그인은 /grade 한 곳에서. 로그인 안 했거나 만료되면 그리로 보낸다
+function showLogin() { location.replace('/grade'); }
 async function enter() {
   try {
-    const ok = await withAuth((t) => isDev(t));
-    if (!ok) { saveSession(null); showLogin('개발자로 등록된 계정이 아니에요.'); return; }
+    const ok = await withAuth((t) => isAdmin(t));
+    // 채점 교사는 함께 채점 화면으로(세션을 넘겨 다시 로그인하지 않게)
+    if (!ok) { try { sessionStorage.setItem('hw-grade-session', JSON.stringify(session)); } catch {} saveSession(null); location.replace('/grade'); return; }
   } catch { return; }
-  $('login').hidden = true; $('app').hidden = false; $('me').hidden = false;
+  $('app').hidden = false; $('me').hidden = false;
   $('meEmail').textContent = session.email || '';
   load(); refreshSync();
 }
-$('loginBtn').onclick = async () => {
-  $('loginErr').textContent = '';
-  $('loginBtn').disabled = true;
-  try { saveSession(fromToken(await auth.signIn($('email').value.trim(), $('password').value))); $('password').value = ''; enter(); }
-  catch { $('loginErr').textContent = '이메일이나 비밀번호가 맞지 않아요.'; }
-  finally { $('loginBtn').disabled = false; }
-};
-$('password').onkeydown = (e) => { if (e.key === 'Enter') $('loginBtn').click(); };
-$('logout').onclick = async () => { if (session) await auth.signOut(session.access); saveSession(null); showLogin(); };
+$('logout').onclick = async () => { if (session) await auth.signOut(session.access); saveSession(null); location.href = '/grade'; };
 
 // ---------- 목록 ----------
 const PAGE = 50;

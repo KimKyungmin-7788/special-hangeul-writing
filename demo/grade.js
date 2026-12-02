@@ -6,7 +6,7 @@
 import { getTemplate } from '../src/engine.js';
 import { LABELS, LABEL_BY_CODE } from '../src/labels.js';
 import { RUBRIC } from './rubric.js';
-import { auth, nameToEmail, listRaters, listRatings, saveRating, listAttempts, updateAttempt, submitBatch } from './server.js';
+import { auth, isAdmin, nameToEmail, listRaters, listRatings, saveRating, listAttempts, updateAttempt, submitBatch } from './server.js';
 import { buildQueue, compareRatings, attemptPatch, isCommon, gradeOf, GRADE_REP, DAILY } from './grade-queue.js';
 
 const $ = (id) => document.getElementById(id);
@@ -20,7 +20,9 @@ const SESSION_KEY = 'hw-grade-session';
 let session = null;
 try { session = JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null'); } catch {}
 const saveSession = (s) => { session = s; try { s ? sessionStorage.setItem(SESSION_KEY, JSON.stringify(s)) : sessionStorage.removeItem(SESSION_KEY); } catch {} };
-const fromToken = (t) => ({ access: t.access_token, refresh: t.refresh_token, exp: Date.now() + (t.expires_in - 60) * 1000, uid: t.user?.id });
+const fromToken = (t) => ({ access: t.access_token, refresh: t.refresh_token, exp: Date.now() + (t.expires_in - 60) * 1000, uid: t.user?.id, email: t.user?.email });
+// 로그인은 이 화면 한 곳. 운영자 계정이면 채점실(/dev)로 세션을 넘겨 보낸다(같은 탭)
+const DEV_SESSION_KEY = 'hw-dev-session';
 async function token() {
   if (!session) throw Object.assign(new Error('login'), { status: 401 });
   if (Date.now() > session.exp) saveSession(fromToken(await auth.refresh(session.refresh)));
@@ -55,10 +57,14 @@ const isToday = (s) => new Date(s).toDateString() === new Date().toDateString();
 
 async function enter() {
   try {
+    if (await withAuth((t) => isAdmin(t))) {
+      try { sessionStorage.setItem(DEV_SESSION_KEY, JSON.stringify(session)); } catch {}
+      saveSession(null); location.replace('/dev'); return;
+    }
     raters = await withAuth((t) => listRaters(t));
     me = raters.find((r) => r.user_id === session.uid) || null;
   } catch { return; }
-  if (!me) { saveSession(null); showLogin('채점 선생님으로 등록된 이름이 아니에요.'); return; }
+  if (!me) { saveSession(null); showLogin('채점 선생님이나 운영자로 등록된 계정이 아니에요.'); return; }
   $('login').hidden = true; $('app').hidden = false; $('logout').hidden = false;
   document.activeElement?.blur(); // 숨긴 비밀번호 칸에 커서가 남으면 숫자키·Enter가 안 먹는다
   $('who').textContent = `${me.display_name} 선생님`;

@@ -49,6 +49,8 @@ export const auth = {
   },
 };
 export const isDev = (token) => call('/rest/v1/rpc/hw_is_dev', { token, body: {} });
+// 운영자(관리자): 채점실(/dev)과 글씨 삭제. 채점 교사는 함께 채점(/grade)만
+export const isAdmin = (token) => call('/rest/v1/rpc/hw_is_admin', { token, body: {} });
 // 목록과 전체 개수(Content-Range)
 export const listAttempts = (token, query) => listTable(token, 'hw_attempts', query);
 export const listBatches = (token, query) => listTable(token, 'hw_batches', query);
