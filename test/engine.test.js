@@ -474,6 +474,9 @@ test('함께 채점: 나눠 맡기·오늘 몫 고르기·비교·표본 칸', a
   const rows = ids.map((id, i) => ({ id, ch: i < 150 ? 'ㄱ' : 'ㅏ', writer: `초-3-0${i % 3 + 1}`, engine_score: [95, 85, 75, 65, 30][i % 5], dev_score: null, dev_labeled_at: null, created_at: `2026-11-${String(10 + (i % 20)).padStart(2, '0')}` }));
   const { picked } = buildQueue({ rows, me: 'u1', raters, ratedByMe: new Set(), size: 6 });
   assert.equal(picked[0].ch, 'ㅏ');
+  // ㄱ은 예전 교사 표본으로 이미 5개를 넘어 '충분': ㅏ가 5개를 채울 때까지는 내지 않고, 그 뒤에야 여유분으로
+  assert.equal(picked.map((p) => p.ch).join(''), 'ㅏㅏㅏㅏㅏㄱ');
+  assert.equal(picked[5].reason, '충분한 글자(여유분)');
   const seen = {}; for (const p of picked) seen[`${p.writer}|${p.ch}`] = (seen[`${p.writer}|${p.ch}`] || 0) + 1;
   assert.ok(Object.values(seen).every((n) => n <= 2));
   assert.ok(picked.every((p) => mineToRate(p.id, 'u1', raters)));

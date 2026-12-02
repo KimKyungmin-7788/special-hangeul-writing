@@ -115,11 +115,13 @@
 
   <section id="rateView">
     <div class="panel bar" aria-live="polite">
-      <span>오늘 내가 채점 <b id="today">0</b> / <span id="daily">20</span></span>
-      <progress id="todayBar" max="20" value="0"></progress>
-      <span class="muted" id="goal"></span>
+      <span><b id="setNo">1</b>세트째 <span class="muted">/ 오늘 <span id="setMax">3</span>세트</span></span>
+      <span>이 세트 <b id="inSet">0</b> / <span id="setSize">20</span></span>
+      <progress id="setBar" max="20" value="0"></progress>
+      <span class="muted">오늘 <span id="today">0</span>개 채점</span>
       <span class="sp"></span>
-      <span class="muted">내 몫 남은 글씨 <b id="left" style="font-size:14px">0</b></span>
+      <span class="muted" id="goal"></span>
+      <button class="btn" id="addSet" type="button" title="오늘 세트를 하나 더 받아요">＋ 세트 추가</button>
     </div>
     <div class="work" id="work">
       <div class="panel">
@@ -158,9 +160,10 @@
       </div>
     </div>
     <div class="panel empty" id="done" hidden>
-      <p><b>오늘 몫을 다 했어요!</b></p>
-      <p class="muted">더 하고 싶으면 아래 버튼을 눌러요.</p>
-      <button class="btn" id="moreBtn" type="button">20개 더 받기</button>
+      <p><b id="doneTitle">세트를 마쳤어요!</b></p>
+      <p class="muted" id="doneSub"></p>
+      <button class="btn primary" id="nextSetBtn" type="button">다음 세트 시작</button>
+      <button class="btn" id="moreBtn" type="button">＋ 세트 추가하기</button>
     </div>
   </section>
 

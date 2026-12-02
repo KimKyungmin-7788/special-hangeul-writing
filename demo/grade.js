@@ -7,7 +7,7 @@ import { getTemplate } from '../src/engine.js';
 import { LABELS, LABEL_BY_CODE } from '../src/labels.js';
 import { RUBRIC } from './rubric.js';
 import { auth, isAdmin, nameToEmail, listRaters, listRatings, saveRating, listAttempts, updateAttempt, submitBatch } from './server.js';
-import { buildQueue, compareRatings, attemptPatch, isCommon, gradeOf, GRADE_REP, DAILY } from './grade-queue.js';
+import { buildQueue, compareRatings, attemptPatch, isCommon, gradeOf, SET_SIZE, DAILY_SETS } from './grade-queue.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -50,7 +50,7 @@ $('password').onkeydown = (e) => { if (e.key === 'Enter') $('loginBtn').click();
 $('logout').onclick = async () => { if (session) await auth.signOut(session.access); saveSession(null); showLogin(); };
 
 // ---------- 상태 ----------
-let raters = [], me = null, rows = [], ratings = [], queue = [], qi = 0, extra = 0;
+let raters = [], me = null, rows = [], ratings = [], queue = [], qi = 0, setStarted = false;
 const byId = new Map();
 const nameOf = (uid) => raters.find((r) => r.user_id === uid)?.display_name || '다른 선생님';
 const isToday = (s) => new Date(s).toDateString() === new Date().toDateString();
@@ -91,20 +91,67 @@ async function reload() {
   renderSend();
 }
 function myRatings() { return ratings.filter((r) => r.rater === me.user_id); }
-function rebuildQueue() {
-  const mine = new Set(myRatings().map((r) => r.attempt_id));
-  const res = buildQueue({ rows, me: me.user_id, raters, ratedByMe: mine });
-  queue = res.picked; qi = 0;
-  $('left').textContent = res.candidates;
-  $('goal').textContent = res.leftToTarget ? `모든 글자 5개까지 남은 채점 ${res.leftToTarget}개` : '모든 글자가 5개를 넘었어요';
-  renderProgress();
-  showItem();
+
+// ---------- 세트: 20개씩, 하루 기본 3세트(더 받을 수 있음) ----------
+// 세트에 든 글씨는 이 기기에 날짜·세트 번호별로 기억해, 화면을 다시 열어도 같은 세트를 이어서 한다
+const dayKey = () => new Date().toLocaleDateString('sv'); // 2026-12-02
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+};
+const setKey = (no) => `hw-grade-set:${me.user_id}:${dayKey()}:${no}`;
+const extraKey = () => `hw-grade-extra:${me.user_id}:${dayKey()}`;
+function setState() {
+  const today = myRatings().filter((r) => isToday(r.updated_at || r.created_at)).length;
+  const max = DAILY_SETS + store.get(extraKey(), 0);
+  const no = Math.floor(today / SET_SIZE) + 1, inSet = today % SET_SIZE;
+  return { today, max, no, inSet, overDaily: no > max };
 }
 function renderProgress() {
-  const n = myRatings().filter((r) => isToday(r.updated_at || r.created_at)).length;
-  $('today').textContent = n; $('daily').textContent = DAILY + extra; $('todayBar').max = DAILY + extra; $('todayBar').value = Math.min(n, DAILY + extra);
-  return n;
+  const s = setState();
+  $('setNo').textContent = Math.min(s.no, s.max); $('setMax').textContent = s.max;
+  $('inSet').textContent = s.overDaily ? SET_SIZE : s.inSet; $('setSize').textContent = SET_SIZE;
+  $('setBar').max = SET_SIZE; $('setBar').value = s.overDaily ? SET_SIZE : s.inSet;
+  $('today').textContent = s.today;
+  return s;
 }
+function rebuildQueue() {
+  const s = renderProgress();
+  const mine = new Set(myRatings().map((r) => r.attempt_id));
+  const open = (it) => !mine.has(it.id) && byId.has(it.id) && (!byId.get(it.id).dev_labeled_at || isCommon(it.id));
+  let items = store.get(setKey(s.no), null);
+  if (items) setStarted = true;
+  // 세트 고르기: 이번 세트에 아직 남은 수만큼(건너뛴 것·남이 끝낸 것이 빠지면 채움)
+  const need = SET_SIZE - s.inSet;
+  let left = (items || []).filter(open);
+  if (left.length < need) {
+    const used = new Set((items || []).map((it) => it.id));
+    for (let k = 1; k < s.no; k++) for (const it of store.get(setKey(k), [])) used.add(it.id);
+    const more = buildQueue({ rows, me: me.user_id, raters, ratedByMe: mine, exclude: used, size: need - left.length }).picked
+      .map(({ id, ch, band, reason, common }) => ({ id, ch, band, reason, common }));
+    items = (items || []).concat(more); left = left.concat(more);
+    if (setStarted) store.set(setKey(s.no), items);
+  }
+  queue = left.map((it) => ({ ...byId.get(it.id), ...it })); qi = 0;
+  const res = buildQueue({ rows, me: me.user_id, raters, ratedByMe: mine, size: 0 });
+  $('goal').textContent = res.leftToTarget ? `모든 글자 5개까지 남은 채점 ${res.leftToTarget}개` : '모든 글자가 5개를 채웠어요';
+  showItem();
+}
+function startSet() {
+  const s = setState();
+  setStarted = true;
+  store.set(setKey(s.no), queue.map(({ id, ch, band, reason, common }) => ({ id, ch, band, reason, common })));
+  showItem();
+}
+$('nextSetBtn').onclick = () => { setStarted = false; rebuildQueue(); startSet(); };
+const addSet = () => {
+  const before = setState();
+  store.set(extraKey(), store.get(extraKey(), 0) + 1);
+  // 오늘 몫을 다 한 뒤에 누르면 새 세트를 바로 시작, 하는 중에 누르면 하루 세트 수만 늘린다
+  if (before.overDaily) { setStarted = false; rebuildQueue(); startSet(); } else renderProgress();
+};
+$('moreBtn').onclick = addSet;
+$('addSet').onclick = addSet;
 
 // ---------- 그리기 ----------
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
@@ -207,11 +254,23 @@ async function anchors(ch) {
 
 async function showItem() {
   cancelAnimationFrame(raf);
-  const n = renderProgress();
-  const doneToday = n >= DAILY + extra;
-  $('work').hidden = doneToday || qi >= queue.length; $('done').hidden = !$('work').hidden;
-  if (!doneToday && qi >= queue.length) $('done').querySelector('b').textContent = '지금 맡을 글씨가 없어요.';
-  if ($('work').hidden) { cur = null; return; }
+  const s = renderProgress();
+  // 세트 사이 쉬는 화면: 세트를 막 끝냈거나(다음 세트 시작 전) 오늘 몫을 다 했을 때
+  let pause = null;
+  if (s.overDaily) pause = { title: `오늘 몫 ${s.max}세트를 다 했어요! 🎉`, sub: `오늘 ${s.today}개를 채점했어요. 더 하고 싶으면 세트를 추가해요.`, next: false };
+  else if (!setStarted && s.inSet === 0 && s.today > 0) pause = { title: `${s.no - 1}세트를 마쳤어요!`, sub: `오늘 ${s.max}세트 중 ${s.no - 1}세트 끝. 잠깐 쉬었다가 다음 세트를 시작해요.`, next: true };
+  else if (!queue.length) pause = { title: '지금 맡을 글씨가 없어요.', sub: '학생들이 글씨를 더 쓰면 다시 생겨요.', next: false };
+  else if (qi >= queue.length) pause = { title: '이 세트에서 남은 글씨는 건너뛴 것뿐이에요.', sub: '건너뛴 글씨를 다시 볼까요?', next: false, again: true };
+  $('work').hidden = !!pause; $('done').hidden = !pause;
+  if (pause) {
+    cur = null;
+    $('doneTitle').textContent = pause.title; $('doneSub').textContent = pause.sub;
+    $('nextSetBtn').hidden = !pause.next && !pause.again; $('nextSetBtn').textContent = pause.again ? '건너뛴 글씨 다시 보기' : '다음 세트 시작';
+    $('nextSetBtn').onclick = pause.again ? () => { qi = 0; showItem(); } : () => { setStarted = false; rebuildQueue(); startSet(); };
+    $('moreBtn').hidden = !s.overDaily;
+    return;
+  }
+  if (!setStarted) { setStarted = true; store.set(setKey(s.no), queue.map(({ id, ch, band, reason, common }) => ({ id, ch, band, reason, common }))); }
   const item = queue[qi];
   cur = null; pick = { grade: null, issue: undefined };
   grades.querySelectorAll('.g').forEach((b) => b.setAttribute('aria-pressed', 'false'));
@@ -234,8 +293,8 @@ async function showItem() {
 }
 $('replay').onclick = () => cur && play($('cv'), cur.strokes, $('guide').checked ? cur.ch : null);
 $('guide').onchange = () => cur && draw($('cv'), cur.strokes, { guideCh: $('guide').checked ? cur.ch : null });
-$('skip').onclick = () => { qi++; showItem(); };
-$('moreBtn').onclick = () => { extra += DAILY; if (qi >= queue.length) rebuildQueue(); else showItem(); };
+// 건너뛰기: 이 세트 맨 뒤로 보낸다(세트 안에 남음)
+$('skip').onclick = () => { if (queue.length > 1) queue.push(queue.splice(qi, 1)[0]); showItem(); };
 
 $('save').onclick = async () => {
   if ($('save').disabled) return;
@@ -249,7 +308,10 @@ $('save').onclick = async () => {
   let msg = `저장했어요 · 앱 점수 ${item.engine_score}점(${gradeOf(item.engine_score)})`;
   try { msg += await finalize(item.id); } catch { msg += ' · 표본 칸에 넣지 못했어요(다음에 다시 시도)'; }
   $('toast').textContent = msg;
-  qi++; showItem(); renderSend();
+  queue.splice(qi, 1);
+  // 세트를 막 끝냈으면 쉬는 화면으로
+  if (setState().inSet === 0) { setStarted = false; queue = []; }
+  showItem(); renderSend();
 };
 document.addEventListener('keydown', (e) => {
   const a = document.activeElement;
@@ -342,5 +404,4 @@ async function renderCompare() {
 }
 
 // ---------- 시작 ----------
-$('daily').textContent = DAILY;
 if (session) enter(); else showLogin();

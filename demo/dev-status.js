@@ -49,6 +49,7 @@ export function renderStatus(box, t, onPick) {
       el('span', { className: 'st-key' }, el('span', { className: 'todo', textContent: '12' }), ' / ', el('b', { textContent: '0' })), ' = 채점 전 12개 / 모인 표본 0개   ',
       el('span', { className: 'st-key gap', textContent: '주황' }), ' 표본 없음(먼저 채점)   ',
       el('span', { className: 'st-key has', textContent: '초록' }), ' 표본 있음   ',
+      el('span', { className: 'st-key ok', textContent: '충분 · 그만' }), ` 표본 ${TARGET_PER_CHAR}개를 채운 글자(더 안 해도 돼요)   `,
       el('span', { className: 'muted', textContent: '칸을 누르면 그 글씨만 목록에 나와요' })),
   );
   const grid = el('div', { className: 'st-groups' });
@@ -63,10 +64,12 @@ export function renderStatus(box, t, onPick) {
       el('th', { scope: 'col', textContent: `표본 / ${TARGET_PER_CHAR}` }))));
     const tb = el('tbody');
     for (const ch of chars) {
-      const tr = el('tr', {}, el('th', { scope: 'row', className: 'st-ch', textContent: ch }));
+      // 글자당 표본 5개를 채운 글자는 '충분': 줄을 흐리게, 주황(먼저 채점) 표시를 없앤다
+      const enough = samples(ch) >= TARGET_PER_CHAR;
+      const tr = el('tr', { className: enough ? 'enough' : '' }, el('th', { scope: 'row', className: 'st-ch', textContent: ch }));
       for (const b of BANDS) {
         const c = t[ch]?.[b] || { todo: 0, server: 0, local: 0 }, s = c.server + c.local;
-        const cls = s > 0 ? 'has' : c.todo > 0 ? 'gap' : 'none';
+        const cls = s > 0 ? 'has' : c.todo > 0 && !enough ? 'gap' : 'none';
         const td = el('td', { className: `st-cell ${cls}` });
         if (c.todo + s === 0) td.textContent = '·';
         else {
@@ -79,12 +82,12 @@ export function renderStatus(box, t, onPick) {
       }
       const s = samples(ch);
       tr.append(el('td', { className: 'st-num', textContent: sum(ch, 'todo') }),
-        el('td', { className: `st-num ${s >= TARGET_PER_CHAR ? 'ok' : 'short'}`, textContent: s >= TARGET_PER_CHAR ? `${s} ✓` : `${s}` }));
+        el('td', { className: `st-num ${enough ? 'ok' : 'short'}` }, enough ? el('span', { className: 'st-enough', textContent: `${s} 충분 · 그만` }) : `${s} (${TARGET_PER_CHAR - s}개 더)`));
       tb.append(tr);
     }
     table.append(tb);
     grid.append(el('details', { className: 'st-group', open: g !== 'syllableH' || chars.some((ch) => sum(ch, 'todo')) },
-      el('summary', { textContent: `${name} (${chars.length}자) · 채점 전 ${chars.reduce((a, ch) => a + sum(ch, 'todo'), 0)} · 표본 ${chars.reduce((a, ch) => a + samples(ch), 0)}` }),
+      el('summary', { textContent: `${name} (${chars.length}자) · 충분 ${chars.filter((ch) => samples(ch) >= TARGET_PER_CHAR).length}자 · 채점 전 ${chars.reduce((a, ch) => a + sum(ch, 'todo'), 0)} · 표본 ${chars.reduce((a, ch) => a + samples(ch), 0)}` }),
       el('div', { className: 'st-scroll' }, table)));
   }
 }

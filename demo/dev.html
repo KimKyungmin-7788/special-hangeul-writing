@@ -197,7 +197,12 @@
   .st-cell.gap b { color: var(--warn); }
   .st-cell.none { color: #c3c7cf; min-width: 64px; }
   .st-num { padding: 4px 8px !important; }
-  .st-num.ok { color: var(--good); font-weight: 700; }
+  .st-num.ok { color: var(--good); font-weight: 700; white-space: nowrap; }
+  .st-num.short { white-space: nowrap; }
+  .st-enough { display: inline-block; background: var(--good); color: #fff; border-radius: 6px; padding: 2px 8px; font-size: 12px; }
+  .st-key.ok { background: var(--good); color: #fff; font-weight: 700; border-color: var(--good); }
+  .st-table tr.enough th, .st-table tr.enough .st-cell { background: #f3f4f2; color: #a3a8b0; }
+  .st-table tr.enough .st-cell b, .st-table tr.enough .st-cell .todo { color: #a3a8b0; }
   .st-num.short { color: var(--warn); font-weight: 700; }
 </style>
 </head>
