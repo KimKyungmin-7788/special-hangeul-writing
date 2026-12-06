@@ -35,6 +35,16 @@
 ## 부품으로 붙이기 `<hangul-writer>`
 쓰기 칸·안내선·획순 애니메이션·자동 제출 타이머·캐러셀·크기 조절·서걱 소리를 태그 하나로 붙입니다. 채점 결과는 이벤트로 받고, 칭찬·보상·저장은 앱이 정합니다.
 
+### 다른 앱에서 배포된 엔진 불러오기 (두 채널)
+| 채널 | 주소 | 언제 바뀌나 | 누가 쓰나 |
+|---|---|---|---|
+| `stable` | `https://hangeul-one.vercel.app/stable/hangul-writer.js` | `npm run promote`로 승격해 `main`에 올릴 때만 | 학생용 앱 |
+| `latest` | `https://hangeul-one.vercel.app/src/hangul-writer.js` | `main`에 올릴 때마다 | 교사 검수·시험용 |
+
+- 두 경로 모두 다른 주소의 앱이 불러올 수 있게 `vercel.json`에서 CORS(`Access-Control-Allow-Origin: *`)를 열고, 새로고침하면 바로 새 버전을 받게 캐시를 짧게 둡니다.
+- 지금 `stable`이 어느 버전인지는 `stable/version.json`(`{ engine, commit, promotedAt }`)으로 앱에서도 읽을 수 있습니다.
+- `npm run promote`: `src/`에 커밋 안 한 변경이 없고 `npm test`가 모두 통과해야 `src/*.js`를 `stable/`로 복사합니다. `stable/`은 손으로 고치지 않습니다.
+
 ```html
 <script type="module" src="src/hangul-writer.js"></script>
 <hangul-writer id="w" char="ㄱ" auto-submit="3" carousel resizable></hangul-writer>

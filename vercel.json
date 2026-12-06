@@ -39,6 +39,19 @@
           "value": "camera=(), microphone=(), geolocation=(), payment=(), usb=(), web-share=(), clipboard-write=(self)"
         }
       ]
+    },
+    {
+      "source": "/(src|stable)/(.*)",
+      "headers": [
+        {
+          "key": "Access-Control-Allow-Origin",
+          "value": "*"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
     }
   ]
 }
