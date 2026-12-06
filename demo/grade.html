@@ -72,6 +72,8 @@
   .foot { display: flex; gap: 8px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
   .foot .sp { flex: 1; }
   .toast { min-height: 20px; font-size: 13px; color: var(--good); margin-top: 8px; }
+  .modes { display: inline-flex; gap: 4px; }
+  .modes .btn[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
   .anchors { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
   .anchor { display: grid; gap: 2px; justify-items: center; font-size: 12px; color: var(--muted); }
   .anchor canvas { width: 100%; aspect-ratio: 1; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
@@ -133,6 +135,7 @@
 
   <section id="rateView">
     <div class="panel bar" aria-live="polite">
+      <span class="modes" id="modes" role="group" aria-label="채점할 글씨 종류"><button class="btn" type="button" data-mode="hangul" aria-pressed="true">한글 글씨</button><button class="btn" type="button" data-mode="prep" aria-pressed="false">쓰기 준비</button></span>
       <span><b id="setNo">1</b>세트째 <span class="muted">/ 오늘 <span id="setMax">3</span>세트</span></span>
       <span>이 세트 <b id="inSet">0</b> / <span id="setSize">20</span></span>
       <progress id="setBar" max="20" value="0"></progress>
@@ -148,9 +151,9 @@
         <div class="ctrls">
           <button class="btn" id="replay" type="button">▶ 다시 보기</button>
           <label><input type="checkbox" id="guide" checked> 안내선</label>
-          <span class="muted">주황 숫자 = 학생이 그은 차례, 파란 숫자 = 바른 차례</span>
+          <span class="muted" id="numHint">주황 숫자 = 학생이 그은 차례, 파란 숫자 = 바른 차례</span>
         </div>
-        <h3 style="margin-top:14px">같은 글자 기준 글씨(이미 채점된 것)</h3>
+        <h3 style="margin-top:14px" id="anchorsTitle">같은 글자 기준 글씨(이미 채점된 것)</h3>
         <div class="anchors" id="anchors"></div>
       </div>
       <div class="panel">

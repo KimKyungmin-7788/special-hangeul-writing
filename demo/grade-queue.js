@@ -6,6 +6,7 @@
 //    한 학생의 같은 글자는 처음 쓴 것과 마지막 쓴 것만, 한 학생·한 칸에 몰리지 않게 고른다.
 import { listChars } from '../src/engine.js';
 import { tally, BANDS, TARGET_PER_CHAR } from './dev-status.js';
+import { ITEM_BY_ID, AREAS } from '../src/prewrite.js';
 
 export const COMMON_EVERY = 5;
 export const SET_SIZE = 20;   // 한 세트
@@ -77,6 +78,52 @@ export function buildQueue({ rows, me, raters, ratedByMe, ratedByOthers = new Se
   return { picked, candidates: cands.length, leftToTarget: left };
 }
 
+// ---------- 쓰기 준비 세트 ----------
+// 영역(5개)마다 PREP_TARGET_PER_AREA개까지 교사 채점을 고르게 모은다(별 기준을 다시 정할 근거).
+// 한 학생의 같은 활동·걸음은 처음·마지막만, 한 학생·한 활동 걸음·한 영역에 몰리지 않게 고른다.
+export const PREP_TARGET_PER_AREA = 20;
+export const prepItemOf = (r) => (r && r.prep_step && /^P\d\d$/.test(r.ch) ? ITEM_BY_ID[r.ch.slice(1)] || null : null);
+export function buildPrepQueue({ rows, me, raters, ratedByMe, ratedByOthers = new Set(), exclude = new Set(), size = SET_SIZE }) {
+  const have = Object.fromEntries(AREAS.map((a) => [a.key, 0]));
+  for (const r of rows) { const it = prepItemOf(r); if (it && r.dev_labeled_at && r.dev_score != null) have[it.area]++; }
+  const need = Object.fromEntries(AREAS.map((a) => [a.key, Math.max(0, PREP_TARGET_PER_AREA - have[a.key])]));
+  const leftToTarget = Object.values(need).reduce((a, b) => a + b, 0);
+  const groups = new Map();
+  for (const r of rows) {
+    const it = prepItemOf(r);
+    if (!it || r.dev_labeled_at || r.engine_score == null || ratedByMe.has(r.id) || exclude.has(r.id) || !mineToRate(r.id, me, raters)) continue;
+    const k = `${r.writer}|${r.ch}|${r.prep_step}`;
+    (groups.get(k) || groups.set(k, []).get(k)).push(r);
+  }
+  const cands = [];
+  for (const g of groups.values()) {
+    g.sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)) || String(a.id).localeCompare(String(b.id)));
+    cands.push(g[0]); if (g.length > 1) cands.push(g.at(-1));
+  }
+  const picked = [], taken = new Set(), fromWriter = {}, fromCell = {}, fromArea = {};
+  const areaName = Object.fromEntries(AREAS.map((a) => [a.key, a.name]));
+  while (picked.length < size) {
+    let best = null, bestScore = -Infinity;
+    for (const r of cands) {
+      if (taken.has(r.id)) continue;
+      const a = prepItemOf(r).area, cell = `${r.ch}|${r.prep_step}`;
+      const s = (ratedByOthers.has(r.id) ? 200 : 0) + (need[a] > 0 ? 100 + need[a] : 0) + (isCommon(r.id) ? 5 : 0)
+        - 15 * (fromWriter[r.writer] || 0) - 20 * (fromCell[cell] || 0) - 8 * (fromArea[a] || 0);
+      if (s > bestScore || (s === bestScore && String(r.id) < String(best.id))) { best = r; bestScore = s; }
+    }
+    if (!best) break;
+    const a = prepItemOf(best).area;
+    const reason = ratedByOthers.has(best.id) ? '다른 선생님이 매긴 함께 채점' : need[a] > 0 ? `모자란 영역(${areaName[a]} ${have[a]}/${PREP_TARGET_PER_AREA})` : '고르게 모으기';
+    picked.push({ ...best, band: gradeOf(best.engine_score), reason, common: isCommon(best.id) });
+    taken.add(best.id);
+    if (need[a] > 0) need[a]--;
+    fromWriter[best.writer] = (fromWriter[best.writer] || 0) + 1;
+    fromCell[`${best.ch}|${best.prep_step}`] = (fromCell[`${best.ch}|${best.prep_step}`] || 0) + 1;
+    fromArea[a] = (fromArea[a] || 0) + 1;
+  }
+  return { picked, candidates: cands.length, leftToTarget };
+}
+
 // 두 교사 이상이 매긴 글씨를 비교한다. ratings: hw_ratings 줄들
 const ORDER = { S: 0, A: 1, B: 2, C: 3, F: 4 };
 export function compareRatings(ratings) {
@@ -112,7 +159,7 @@ export function attemptPatch(rating, uid, note = null) {
     dev_grade: ex ? null : rating.score != null ? gradeOf(rating.score) : rating.grade,
     dev_exact: ex ? null : rating.score != null,
     dev_issues: ex ? [issue in X_KINDS ? `EXCLUDE.${issue}` : 'EXCLUDE'] : other ? null : issue ? [issue] : [],
-    dev_feedback: ex || !issue || other ? null : issue.replace('!', ''),
+    dev_feedback: ex || !issue || other || issue.startsWith('P_') ? null : issue.replace('!', ''), // 쓰기 준비 항목은 한글 피드백 학습에 넣지 않음
     dev_feedback_text: null,
     dev_note: note ?? rating.note ?? null,
     dev_labeled_at: new Date().toISOString(), dev_by: uid, batch_id: null,
@@ -149,6 +196,6 @@ export function compareDetail(ratings, me, other, chOf = () => null) {
   for (const p of pairs) for (const c of new Set([iss(p.a), iss(p.b)])) { const e = (byIssue[c] ||= { n: 0, both: 0 }); e.n++; if (iss(p.a) === iss(p.b)) e.both++; }
   // 글자 묶음별 등급 일치
   const byGroup = {};
-  for (const p of pairs) { const g = GROUP_OF[p.ch] || '기타'; const e = (byGroup[g] ||= { n: 0, same: 0 }); e.n++; if (p.a.grade === p.b.grade) e.same++; }
+  for (const p of pairs) { const g = GROUP_OF[p.ch] || (/^P\d\d$/.test(p.ch || '') ? '쓰기 준비' : '기타'); const e = (byGroup[g] ||= { n: 0, same: 0 }); e.n++; if (p.a.grade === p.b.grade) e.same++; }
   return { n: pairs.length, matrix, harsh, kappa, byIssue, byGroup };
 }

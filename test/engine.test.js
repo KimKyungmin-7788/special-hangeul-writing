@@ -595,3 +595,28 @@ test('쓰기 준비: 5번 중 4번 통과·되돌리기', async () => {
   assert.equal(everMastered([true, false, true, false, true, false]), false);
   assert.equal(everMastered([false, true, true, true, true, false]), true, '중간 구간에서 넘었으면 숙달');
 });
+
+// 함께 채점 쓰기 준비 세트: 영역 5개에서 고르게, 한글 글씨와 섞이지 않게, 이미 채운 영역은 뒤로
+test('함께 채점: 쓰기 준비 세트는 영역을 고르게', async () => {
+  const { buildPrepQueue, buildQueue, prepItemOf, attemptPatch, PREP_TARGET_PER_AREA } = await import('../demo/grade-queue.js');
+  const raters = [{ user_id: 'u1', display_name: '김경민' }];
+  const id = (i) => `${(i * 2654435761 % 4294967296).toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`;
+  // 단일 방향(05) 기록이 대부분, 다른 영역은 조금씩
+  const chs = [...Array(60).fill('P05'), 'P08', 'P10', 'P11', 'P16', 'P22', 'P23'];
+  const rows = chs.map((ch, i) => ({ id: id(i), ch, prep_step: 1 + (i % 4), writer: `초-3-0${i % 5}`, engine_score: 70, dev_score: null, dev_labeled_at: null, created_at: `2026-12-0${1 + (i % 7)}T0${i % 10}:00` }));
+  rows.push({ id: id(999), ch: 'ㄱ', prep_step: null, writer: '초-3-01', engine_score: 80, dev_score: null, dev_labeled_at: null, created_at: '2026-12-01' });
+  const { picked, leftToTarget } = buildPrepQueue({ rows, me: 'u1', raters, ratedByMe: new Set(), size: 10 });
+  assert.equal(leftToTarget, 5 * PREP_TARGET_PER_AREA);
+  assert.ok(picked.every((p) => prepItemOf(p)), '한글 글씨는 들어오지 않음');
+  const areas = new Set(picked.slice(0, 5).map((p) => prepItemOf(p).area));
+  assert.equal(areas.size, 5, `앞 5개가 영역 5개를 다 돎: ${[...areas]}`);
+  // 한글 세트에는 쓰기 준비가 들어오지 않음
+  assert.ok(buildQueue({ rows, me: 'u1', raters, ratedByMe: new Set(), size: 10 }).picked.every((p) => !prepItemOf(p)));
+  // 단일 방향이 20개를 채우면 다른 영역부터
+  const full = rows.map((r, i) => (r.ch === 'P05' && i < 25 ? { ...r, dev_labeled_at: '2026-12-07', dev_score: 80 } : r));
+  const q2 = buildPrepQueue({ rows: full, me: 'u1', raters, ratedByMe: new Set(), size: 6 }).picked;
+  assert.ok(q2.slice(0, 5).every((p) => prepItemOf(p).area !== 'single'), '채운 영역은 뒤로');
+  // 쓰기 준비 항목은 dev_issues에는 들어가고 한글 피드백 칸에는 안 들어감
+  const patch = attemptPatch({ grade: 'B', score: null, main_issue: 'P_STRAY' }, 'u1');
+  assert.deepEqual(patch.dev_issues, ['P_STRAY']); assert.equal(patch.dev_feedback, null);
+});

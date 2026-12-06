@@ -7,12 +7,15 @@ import { getTemplate } from '../src/engine.js';
 import { LABELS, LABEL_BY_CODE } from '../src/labels.js';
 import { RUBRIC } from './rubric.js';
 import { auth, isAdmin, nameToEmail, listRaters, listRatings, saveRating, listAttempts, updateAttempt, submitBatch, listPendingForMe } from './server.js';
-import { buildQueue, compareRatings, compareDetail, GRADE_KEYS, X_KINDS, attemptPatch, isCommon, gradeOf, SET_SIZE, DAILY_SETS } from './grade-queue.js';
+import { buildQueue, buildPrepQueue, prepItemOf, PREP_TARGET_PER_AREA, compareRatings, compareDetail, GRADE_KEYS, X_KINDS, attemptPatch, isCommon, gradeOf, SET_SIZE, DAILY_SETS } from './grade-queue.js';
+import { PREP_LABELS, PREP_LABEL_BY_CODE, STEPS as PREP_STEPS, SHEET_W, parsePath } from '../src/prewrite.js';
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const GRADES = [['S', '90~100', '바르게'], ['A', '80~89', '작은 흠'], ['B', '70~79', '고칠 점 뚜렷'], ['C', '60~69', '여러 문제'], ['F', '0~59', '크게 틀림']];
-const issueName = (code) => { if (!code) return '문제 없음'; if (code === 'OTHER') return '기타'; const strong = code.endsWith('!'); const n = LABEL_BY_CODE[code.replace('!', '')]?.name || code; return n + (strong ? '(뚜렷)' : ''); };
+const labelOf = (c) => LABEL_BY_CODE[c] || PREP_LABEL_BY_CODE[c];
+const issueName = (code) => { if (!code) return '문제 없음'; if (code === 'OTHER') return '기타'; const strong = code.endsWith('!'); const n = labelOf(code.replace('!', ''))?.name || code; return n + (strong ? '(뚜렷)' : ''); };
+const chName = (r) => { const it = prepItemOf(r); return it ? `${it.id} ${it.name} · ${'①②③④'[r.prep_step - 1]} ${PREP_STEPS[r.prep_step - 1].short}` : r.ch; };
 const gradeName = (g) => (g === 'X' ? '점수 대상 아님' : g);
 // 한 사람의 채점을 짧게: 'B' · '낙서' · '잘못 찍힘'
 const ratingName = (r) => (r.grade === 'X' ? X_KINDS[r.main_issue] || '점수 대상 아님' : r.grade);
@@ -76,7 +79,7 @@ async function enter() {
 async function fetchRows() {
   const out = [];
   for (let off = 0; off < 20000; off += 1000) {
-    const q = new URLSearchParams({ select: 'id,ch,writer,engine_score,dev_score,dev_labeled_at,created_at,batch_id', prep_step: 'is.null', order: 'created_at.asc', limit: '1000', offset: String(off) });
+    const q = new URLSearchParams({ select: 'id,ch,prep_step,writer,engine_score,dev_score,dev_labeled_at,created_at,batch_id', order: 'created_at.asc', limit: '1000', offset: String(off) });
     const { rows: r } = await withAuth((t) => listAttempts(t, q.toString()));
     out.push(...r); if (r.length < 1000) break;
   }
@@ -105,10 +108,13 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
 };
-const setKey = (no) => `hw-grade-set:${me.user_id}:${dayKey()}:${no}`;
-const extraKey = () => `hw-grade-extra:${me.user_id}:${dayKey()}`;
+// 한글 글씨와 쓰기 준비는 세트·하루 몫을 따로 센다(이 기기에 고른 쪽을 기억)
+let mode = store.get('hw-grade-mode', 'hangul');
+const isPrepId = (id) => byId.get(id)?.prep_step != null;
+const setKey = (no) => `hw-grade-${mode === 'prep' ? 'prep-' : ''}set:${me.user_id}:${dayKey()}:${no}`;
+const extraKey = () => `hw-grade-${mode === 'prep' ? 'prep-' : ''}extra:${me.user_id}:${dayKey()}`;
 function setState() {
-  const today = myRatings().filter((r) => isToday(r.updated_at || r.created_at)).length;
+  const today = myRatings().filter((r) => isToday(r.updated_at || r.created_at) && isPrepId(r.attempt_id) === (mode === 'prep')).length;
   const max = DAILY_SETS + store.get(extraKey(), 0);
   const no = Math.floor(today / SET_SIZE) + 1, inSet = today % SET_SIZE;
   return { today, max, no, inSet, overDaily: no > max };
@@ -133,14 +139,16 @@ function rebuildQueue() {
   if (left.length < need) {
     const used = new Set((items || []).map((it) => it.id));
     for (let k = 1; k < s.no; k++) for (const it of store.get(setKey(k), [])) used.add(it.id);
-    const more = buildQueue({ rows, me: me.user_id, raters, ratedByMe: mine, ratedByOthers: pending, exclude: used, size: need - left.length }).picked
+    const more = (mode === 'prep' ? buildPrepQueue : buildQueue)({ rows, me: me.user_id, raters, ratedByMe: mine, ratedByOthers: pending, exclude: used, size: need - left.length }).picked
       .map(({ id, ch, band, reason, common }) => ({ id, ch, band, reason, common }));
     items = (items || []).concat(more); left = left.concat(more);
     if (setStarted) store.set(setKey(s.no), items);
   }
   queue = left.map((it) => ({ ...byId.get(it.id), ...it })); qi = 0;
-  const res = buildQueue({ rows, me: me.user_id, raters, ratedByMe: mine, ratedByOthers: pending, size: 0 });
-  $('goal').textContent = res.leftToTarget ? `모든 글자 5개까지 남은 채점 ${res.leftToTarget}개` : '모든 글자가 5개를 채웠어요';
+  const res = (mode === 'prep' ? buildPrepQueue : buildQueue)({ rows, me: me.user_id, raters, ratedByMe: mine, ratedByOthers: pending, size: 0 });
+  $('goal').textContent = mode === 'prep'
+    ? (res.leftToTarget ? `영역마다 ${PREP_TARGET_PER_AREA}개까지 남은 채점 ${res.leftToTarget}개` : `모든 영역이 ${PREP_TARGET_PER_AREA}개를 채웠어요`)
+    : (res.leftToTarget ? `모든 글자 5개까지 남은 채점 ${res.leftToTarget}개` : '모든 글자가 5개를 채웠어요');
   showItem();
 }
 function startSet() {
@@ -157,14 +165,25 @@ const addSet = () => {
   if (before.overDaily) { setStarted = false; rebuildQueue(); startSet(); } else renderProgress();
 };
 $('moreBtn').onclick = addSet;
+function setMode(m) {
+  mode = m; store.set('hw-grade-mode', m);
+  document.querySelectorAll('#modes button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === m)));
+  renderChips();
+  $('anchorsTitle').hidden = $('anchors').hidden = $('guideBox').hidden = m === 'prep';
+  $('numHint').textContent = m === 'prep' ? '파란 선 = 따라 그릴 모양(보고 그리기는 자리가 달라도 돼요)' : '주황 숫자 = 학생이 그은 차례, 파란 숫자 = 바른 차례';
+  if (me) { setStarted = false; rebuildQueue(); }
+}
+document.querySelectorAll('#modes button').forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
 $('addSet').onclick = addSet;
 
 // ---------- 그리기 ----------
 const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-function draw(cv, strokes, { upTo = Infinity, guideCh = null, numbers = true } = {}) {
-  const c = cv.getContext('2d'), dpr = window.devicePixelRatio || 1, w = cv.clientWidth || 120;
-  if (cv.width !== Math.round(w * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(w * dpr); }
-  c.setTransform(w * dpr, 0, 0, w * dpr, 0, 0); c.clearRect(0, 0, 1, 1);
+// 한글은 정사각형(0~1), 쓰기 준비(prep)는 가로 활동지(가로 0~SHEET_W, 세로 0~1). 둘 다 높이를 1로 그린다
+function draw(cv, strokes, { upTo = Infinity, guideCh = null, numbers = true, prep = null } = {}) {
+  cv.style.aspectRatio = prep ? String(SHEET_W) : '1';
+  const c = cv.getContext('2d'), dpr = window.devicePixelRatio || 1, w = cv.clientWidth || 120, h = prep ? w / SHEET_W : w;
+  if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+  c.setTransform(h * dpr, 0, 0, h * dpr, 0, 0); c.clearRect(0, 0, prep ? SHEET_W : 1, 1);
   const line = (pts, color, lw, dash) => {
     if (!pts.length) return;
     c.save(); if (dash) c.setLineDash(dash); c.strokeStyle = color; c.lineWidth = lw; c.lineCap = 'round'; c.lineJoin = 'round';
@@ -175,9 +194,11 @@ function draw(cv, strokes, { upTo = Infinity, guideCh = null, numbers = true } =
     c.fillStyle = color; c.beginPath(); c.arc(p.x, p.y, r, 0, Math.PI * 2); c.fill();
     if (label) { c.fillStyle = '#fff'; c.font = `bold ${r * 1.25}px system-ui`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(label, p.x, p.y + 0.001); }
   };
-  line([{ x: 0.5, y: 0 }, { x: 0.5, y: 1 }], css('--line'), 0.004, [0.015, 0.015]);
-  line([{ x: 0, y: 0.5 }, { x: 1, y: 0.5 }], css('--line'), 0.004, [0.015, 0.015]);
-  const tpl = guideCh && getTemplate(guideCh);
+  if (!prep) {
+    line([{ x: 0.5, y: 0 }, { x: 0.5, y: 1 }], css('--line'), 0.004, [0.015, 0.015]);
+    line([{ x: 0, y: 0.5 }, { x: 1, y: 0.5 }], css('--line'), 0.004, [0.015, 0.015]);
+  } else if (guideCh) parsePath(prep.d).forEach((s) => line(s.pts, css('--guide'), 0.05));
+  const tpl = !prep && guideCh && getTemplate(guideCh);
   if (tpl) {
     tpl.strokes.forEach((s) => line(s.points, css('--guide'), 0.07));
     if (numbers) tpl.strokes.forEach((s, i) => dot(s.points[0], 'rgba(59, 91, 219, 0.4)', 0.02, String(i + 1)));
@@ -196,17 +217,17 @@ function draw(cv, strokes, { upTo = Infinity, guideCh = null, numbers = true } =
   });
 }
 let raf = null;
-function play(cv, strokes, guideCh) {
+function play(cv, strokes, guideCh, prep = null) {
   cancelAnimationFrame(raf);
   const t0 = strokes[0]?.[0]?.[2] ?? 0, end = Math.max(0, ...strokes.flat().map((p, k) => (p[2] ?? k * 16) - t0));
   const total = Math.min(end, 8000), speed = end > 8000 ? end / 8000 : 1; // 길면 8초 안에
   const start = performance.now();
   const step = (now) => {
     const t = (now - start) * speed;
-    draw(cv, strokes, { upTo: t, guideCh });
+    draw(cv, strokes, { upTo: t, guideCh, prep });
     if (t < end) raf = requestAnimationFrame(step);
   };
-  if (!total) draw(cv, strokes, { guideCh }); else raf = requestAnimationFrame(step);
+  if (!total) draw(cv, strokes, { guideCh, prep }); else raf = requestAnimationFrame(step);
 }
 
 // ---------- 채점 화면 ----------
@@ -235,12 +256,14 @@ function setGrade(g) {
 }
 const issues = $('issues');
 const chip = (code, name, def) => { const b = el('button', { className: 'chip', type: 'button', textContent: name, title: def || '' }); b.dataset.code = code ?? ''; b.onclick = () => setIssue(code); return b; };
-issues.append(chip(null, '문제 없음'), ...LABELS.map((l) => chip(l.code, l.name, l.def)), chip('OTHER', '기타(메모에 적기)', '맞는 항목이 없으면 메모에 적어 주세요'));
+function renderChips() {
+  issues.replaceChildren(chip(null, '문제 없음'), ...(mode === 'prep' ? PREP_LABELS : LABELS).map((l) => chip(l.code, l.name, l.def)), chip('OTHER', '기타(메모에 적기)', '맞는 항목이 없으면 메모에 적어 주세요'));
+}
 function setIssue(code) {
   if (pick.grade === 'X') { pick.grade = null; pick.xkind = null; issues.classList.remove('off'); allGradeBtns().forEach((b) => b.setAttribute('aria-pressed', 'false')); }
   pick.issue = code;
   issues.querySelectorAll('.chip').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.code === (code ?? ''))));
-  $('strongBox').hidden = !(code && LABEL_BY_CODE[code]?.severity);
+  $('strongBox').hidden = !(code && labelOf(code)?.severity);
   if ($('strongBox').hidden) $('strong').checked = false;
   // 기타: 메모를 펼치고 한 줄 적어야 저장
   if (code === 'OTHER') { $('memoBox').open = true; $('note').placeholder = '어떤 문제인지 한 줄 적어 주세요(꼭)'; $('note').focus(); }
@@ -297,7 +320,7 @@ async function showItem() {
   allGradeBtns().forEach((b) => b.setAttribute('aria-pressed', 'false')); pick.xkind = null;
   issues.querySelectorAll('.chip').forEach((b) => b.setAttribute('aria-pressed', 'false'));
   $('strongBox').hidden = true; $('score').value = ''; $('note').value = ''; $('strong').checked = false;
-  $('ch').textContent = item.ch; $('why').textContent = item.common ? `함께 채점 · ${item.reason}` : item.reason;
+  $('ch').textContent = chName(item); $('ch').style.fontSize = item.prep_step ? '22px' : ''; $('why').textContent = item.common ? `함께 채점 · ${item.reason}` : item.reason;
   $('why').className = `why${item.common ? ' common' : ''}`;
   // 메모: 함께 채점 글씨에서는 펼쳐 두고(의견이 갈릴 때 도움), 나머지는 접어 둔다
   $('memoBox').open = !!item.common;
@@ -305,18 +328,18 @@ async function showItem() {
   $('meta').textContent = '불러오는 중…';
   let full;
   try {
-    const q = new URLSearchParams({ select: 'id,ch,writer,device,motor_support,strokes,engine_score', id: `eq.${item.id}` });
+    const q = new URLSearchParams({ select: 'id,ch,prep_step,writer,device,motor_support,strokes,engine_score', id: `eq.${item.id}` });
     [full] = (await withAuth((t) => listAttempts(t, q.toString()))).rows;
   } catch { $('meta').textContent = '글씨를 불러오지 못했어요.'; return; }
   if (!full) { qi++; showItem(); return; }
   cur = { ...item, ...full };
   $('meta').textContent = `${full.writer} · ${{ finger: '손가락', pen: '펜', board: '전자칠판' }[full.device] || full.device}${full.motor_support ? ' · 운동 지원' : ''}`;
-  play($('cv'), full.strokes, $('guide').checked ? full.ch : null);
-  anchors(full.ch);
+  play($('cv'), full.strokes, $('guide').checked ? full.ch : null, prepItemOf(full));
+  if (!prepItemOf(full)) anchors(full.ch);
   updateSave();
 }
-$('replay').onclick = () => cur && play($('cv'), cur.strokes, $('guide').checked ? cur.ch : null);
-$('guide').onchange = () => cur && draw($('cv'), cur.strokes, { guideCh: $('guide').checked ? cur.ch : null });
+$('replay').onclick = () => cur && play($('cv'), cur.strokes, $('guide').checked ? cur.ch : null, prepItemOf(cur));
+$('guide').onchange = () => cur && draw($('cv'), cur.strokes, { guideCh: $('guide').checked ? cur.ch : null, prep: prepItemOf(cur) });
 // 건너뛰기: 이 세트 맨 뒤로 보낸다(세트 안에 남음)
 $('skip').onclick = () => { if (queue.length > 1) queue.push(queue.splice(qi, 1)[0]); showItem(); };
 
@@ -329,7 +352,7 @@ $('save').onclick = async () => {
   let saved;
   try { [saved] = await withAuth((t) => saveRating(t, row)); } catch { $('toast').textContent = '저장하지 못했어요. 인터넷을 확인해 주세요.'; updateSave(); return; }
   ratings = ratings.filter((r) => !(r.attempt_id === item.id && r.rater === me.user_id)).concat(saved || { ...row, updated_at: new Date().toISOString() });
-  let msg = `저장했어요 · 앱 점수 ${item.engine_score}점(${gradeOf(item.engine_score)})`;
+  let msg = `저장했어요 · 앱 ${item.prep_step ? '참고 점수' : '점수'} ${item.engine_score}점(${gradeOf(item.engine_score)})`;
   try { msg += await finalize(item.id); } catch { msg += ' · 표본 칸에 넣지 못했어요(다음에 다시 시도)'; }
   $('toast').textContent = msg;
   queue.splice(qi, 1);
@@ -390,7 +413,7 @@ function openTab(tab) {
   if (tab === 'compare') renderCompare();
 }
 // 자세히 견주기: 나와 다른 선생님 한 분씩
-const ISSUE_NAME = (c) => (c === 'NONE' ? '문제 없음' : c === 'OTHER' ? '기타' : c.startsWith('X.') ? X_KINDS[c.slice(2)] || '점수 대상 아님' : LABEL_BY_CODE[c]?.name || c);
+const ISSUE_NAME = (c) => (c === 'NONE' ? '문제 없음' : c === 'OTHER' ? '기타' : c.startsWith('X.') ? X_KINDS[c.slice(2)] || '점수 대상 아님' : labelOf(c)?.name || c);
 function renderDetail() {
   const box = $('detail'); box.replaceChildren();
   for (const o of raters.filter((r) => r.user_id !== me.user_id)) {
@@ -445,7 +468,7 @@ async function renderCompare() {
   if (!open.length) { box.replaceChildren(el('p', { className: 'muted', textContent: cmp.n ? '맞출 글씨가 없어요. 모두 같은 등급이거나 이미 맞췄어요.' : '아직 함께 매긴 글씨가 없어요.' })); return; }
   box.replaceChildren(el('p', { className: 'muted', textContent: '불러오는 중…' }));
   let strokes = [];
-  try { strokes = (await withAuth((t) => listAttempts(t, `select=id,ch,strokes,engine_score&id=in.(${open.map((p) => p.attempt_id).join(',')})`))).rows; } catch {}
+  try { strokes = (await withAuth((t) => listAttempts(t, `select=id,ch,prep_step,strokes,engine_score&id=in.(${open.map((p) => p.attempt_id).join(',')})`))).rows; } catch {}
   box.replaceChildren();
   for (const p of open) {
     const a = strokes.find((x) => x.id === p.attempt_id); if (!a) continue;
@@ -464,13 +487,14 @@ async function renderCompare() {
       return b;
     }));
     const card = el('div', { className: 'card' }, cv, el('div', {},
-      el('b', { textContent: a.ch, style: 'font-size:22px' }), el('span', { className: 'muted', textContent: `  앱 ${a.engine_score}점(${gradeOf(a.engine_score)})` }),
+      el('b', { textContent: chName(a), style: 'font-size:22px' }), el('span', { className: 'muted', textContent: `  앱 ${a.engine_score}점(${gradeOf(a.engine_score)})` }),
       el('div', { className: 'who' }, ...p.ratings.map((r) => el('div', {}, el('b', { textContent: nameOf(r.rater) }), ` ${ratingName(r)}${r.score != null ? ` (${r.score}점)` : ''}${r.grade === 'X' ? '' : ` · ${issueName(r.main_issue)}`}${r.note ? ` · “${r.note}”` : ''}`))),
       el('div', { className: 'muted', textContent: '최종 등급:' }), pickRow));
     box.append(card);
-    requestAnimationFrame(() => draw(cv, a.strokes, { guideCh: a.ch }));
+    requestAnimationFrame(() => draw(cv, a.strokes, { guideCh: a.ch, prep: prepItemOf(a) }));
   }
 }
 
 // ---------- 시작 ----------
+setMode(mode);
 if (session) enter(); else showLogin();
