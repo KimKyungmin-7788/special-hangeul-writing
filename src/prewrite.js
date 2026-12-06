@@ -339,3 +339,20 @@ export function prepAppLabels(item, o) {
   if (o.cover < STAR_RULES.three.cover) out.push('P_PARTIAL');
   return out;
 }
+
+// ---------- 여러 번을 묶어 걸음 정하기 (숙달 기준) ----------
+// 연구 정리의 '5회 중 4회' 숙달 기준과 '실패가 반복되면 한 걸음 되돌리기'.
+// stars: 이 활동·이 걸음에 들어온 뒤 받은 별(오래된 것부터). 걸음을 옮기면 새로 센다.
+export const MASTERY = { window: 5, need: 4, failRun: 3 };
+export function stepDecision(stars, { once = false } = {}) {
+  if (!stars.length) return 'stay';
+  const pass = once ? stars.at(-1) === 3 : stars.slice(-MASTERY.window).filter((s) => s === 3).length >= MASTERY.need;
+  if (pass) return 'up';
+  if (stars.length >= MASTERY.failRun && stars.slice(-MASTERY.failRun).every((s) => s === 1)) return 'down';
+  return 'stay';
+}
+// 교사 진행 보기: 성공(별 3개) 여부 목록에서 '5번 중 4번'을 한 번이라도 넘었는지
+export function everMastered(ok) {
+  for (let i = MASTERY.need - 1; i < ok.length; i++) if (ok.slice(Math.max(0, i - MASTERY.window + 1), i + 1).filter(Boolean).length >= MASTERY.need) return true;
+  return false;
+}

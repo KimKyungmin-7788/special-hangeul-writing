@@ -923,7 +923,7 @@ for (const id of ['prepChar', 'prepLane', 'prepDash']) $(id).addEventListener('c
 $('guideOn').onchange = redraw;
 // 펜슬만 받기·입력 기기는 이 기기(브라우저)에 기억해 둔다
 $('voiceOn').addEventListener('change', () => { if (!$('voiceOn').checked) voice.stop(); });
-for (const id of ['penOnly', 'device', 'autoSec', 'voiceOn', 'autoNext', 'sfxOn', 'prepChar', 'prepLane', 'prepDash']) {
+for (const id of ['penOnly', 'device', 'autoSec', 'voiceOn', 'autoNext', 'sfxOn', 'prepChar', 'prepLane', 'prepDash', 'prepPass']) {
   const el = $(id), key = 'hw-pref-' + id;
   try { const v = localStorage.getItem(key); if (v !== null) { if (el.type === 'checkbox') el.checked = v === '1'; else el.value = v; } } catch {}
   el.addEventListener('change', () => { try { localStorage.setItem(key, el.type === 'checkbox' ? (el.checked ? '1' : '0') : el.value); } catch {} });

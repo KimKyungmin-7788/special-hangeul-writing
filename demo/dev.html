@@ -165,6 +165,14 @@
   .autosaved { font-size: 12px; color: var(--good); }
   .foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-top: 10px; }
   .status { margin-bottom: 12px; }
+  .pp-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  .pp-head h2 { font-size: 16px; margin: 0; }
+  .pp-table { border-collapse: collapse; font-size: 13px; width: 100%; }
+  .pp-table th, .pp-table td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: middle; }
+  .pp-table th { background: #faf9f6; font-weight: 700; }
+  .pp-cell { font: inherit; font-size: 13px; border: 0; background: none; color: var(--ink); cursor: pointer; padding: 2px; text-align: left; width: 100%; min-height: 32px; }
+  .pp-cell.ok { color: var(--good); font-weight: 700; }
+  .pp-cell .dots { letter-spacing: 1px; }
   .st-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin-bottom: 10px; }
   .st-head b { font-size: 16px; }
   .st-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-bottom: 8px; }
@@ -239,12 +247,14 @@
     <span class="muted" id="count"></span>
     <span style="flex:1"></span>
     <button class="btn" id="statusBtn" type="button" aria-pressed="false" aria-controls="status">📊 현황</button>
+    <button class="btn" id="prepProgBtn" type="button" aria-pressed="false" aria-controls="prepProg">🧩 쓰기 준비 진행</button>
     <button class="btn" id="rubricBtn" type="button" aria-pressed="false" aria-controls="rubric">📋 채점 기준</button>
     <label class="chk"><input type="checkbox" id="showEngine"> 앱 채점 먼저 보기</label>
     <button class="btn" id="export" type="button">채점한 글씨 내려받기</button>
   </div>
   <div class="panel sync" id="sync" aria-live="polite"></div>
   <section class="panel status" id="status" aria-label="글자별 점수대별 현황" hidden></section>
+  <section class="panel status" id="prepProg" aria-label="쓰기 준비 학생별 진행" hidden></section>
   <div class="layout">
     <div class="panel list" id="list" role="list" aria-label="글씨 목록"></div>
     <div class="panel" id="detail"><p class="empty">왼쪽에서 글씨를 고르세요.</p></div>

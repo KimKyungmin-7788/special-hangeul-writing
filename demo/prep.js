@@ -3,7 +3,7 @@
 // - 4걸음: 통로 안에서 → 점선 따라 → 점 잇기 → 보고 그리기. 별 3개면 다음 걸음, 4걸음을 마치면 다음 활동
 // - 데려다주기: 획의 시작점에 캐릭터, 끝점에 목표. 펜으로 끌고 가면 따라오고, 닿으면 반가워한다(설정에서 끌 수 있음)
 // - 다 그리면 서버에 보낸다(글자 칸 'P05', 걸음 prep_step). 진행은 쓰는 사람마다 이 기기에도 기억
-import { ITEMS, ITEM_BY_ID, AREAS, STEPS, SHEET_W, parsePath, resample, keyPoints, observe, sayFor, stepTol, obsCodes } from '../src/prewrite.js';
+import { ITEMS, ITEM_BY_ID, AREAS, STEPS, SHEET_W, parsePath, resample, keyPoints, observe, sayFor, stepTol, obsCodes, stepDecision, MASTERY } from '../src/prewrite.js';
 
 const ARRIVE_COVER = 0.75; // 이만큼 따라 그린 뒤 끝점에 닿아야 '도착'(지름길로 바로 가지 못하게)
 
@@ -86,6 +86,10 @@ export function createPrep(api) {
   const progKey = () => `hw-prep:${api.writer() || 'guest'}`;
   const progress = () => { try { return JSON.parse(localStorage.getItem(progKey()) || '{}'); } catch { return {}; } };
   const saveProgress = (p) => { try { localStorage.setItem(progKey(), JSON.stringify(p)); } catch {} };
+  // 활동·걸음마다 받은 별(숙달 기준 판정용): { '05-1': [3, 2, 3] }
+  const histKey = () => `hw-prep-hist:${api.writer() || 'guest'}`;
+  const hist = () => { try { return JSON.parse(localStorage.getItem(histKey()) || '{}'); } catch { return {}; } };
+  const saveHist = (h) => { try { localStorage.setItem(histKey(), JSON.stringify(h)); } catch {} };
   const charOn = () => $('prepChar').checked;
   const tol = () => stepTol(step, $('prepLane').value);
   let t0 = 0; // 이번 활동지의 첫 획을 시작한 시각(쓴 시각을 밀리초로 남김)
@@ -273,7 +277,21 @@ export function createPrep(api) {
     const say = sayFor(item, o);
     api.showResult({ item, step, o, say });
     if (strokes.length) api.send({ ch: `P${item.id}`, step, strokes, score: o.score, issues: obsCodes(o) });
-    if (o.stars === 3) {
+    if (!strokes.length) return o; // 빈 활동지는 회차로 세지 않는다
+    // 통과는 '5번 중 4번'(⚙ 설정에서 '한 번에'로 바꿀 수 있음), 별 1개가 3번 이어지면 한 걸음 앞으로
+    const once = $('prepPass').value === 'once', key = `${item.id}-${step}`, h = hist();
+    h[key] = [...(h[key] || []), o.stars].slice(-10);
+    const d = stepDecision(h[key], { once });
+    if (d !== 'stay') { delete h[key]; delete h[`${item.id}-${step + (d === 'up' ? 1 : -1)}`]; } // 옮긴 걸음은 새로 센다
+    saveHist(h);
+    if (d === 'down' && step > 1) {
+      advanceTimer = setTimeout(() => { step -= 1; api.toast(`앞 걸음에서 조금 더 연습해요: ${STEPS[step - 1].name}`); reset(); renderSteps(); }, 1300);
+    } else if (d === 'stay' && o.stars === 3 && !once) {
+      const n = h[key].slice(-MASTERY.window).filter((s) => s === 3).length;
+      api.toast(`별 3개 ${'●'.repeat(n)}${'○'.repeat(MASTERY.need - n)} · ${MASTERY.need}번 모이면 다음 걸음`);
+      advanceTimer = setTimeout(() => { api.clearNote(); reset(); }, 1300); // 같은 걸음을 한 번 더
+    } else if (d === 'stay') api.toast('');
+    if (d === 'up') {
       const p = progress(); p[item.id] = Math.max(p[item.id] || 0, step); saveProgress(p); api.refreshGrid();
       advanceTimer = setTimeout(() => {
         if (step < 4) { step += 1; api.toast(`다음 걸음: ${STEPS[step - 1].name}`); reset(); renderSteps(); }

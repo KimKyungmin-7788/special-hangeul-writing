@@ -573,3 +573,25 @@ test('뭉갬 후보는 점수는 그대로, 학생에게는 \'천천히, 바르�
   const ok = evaluate('ㅂ', getTemplate('ㅂ').strokes.map((s) => s.points.map((p) => ({ ...p }))));
   assert.notDeepEqual(feedbackKo(ok), [MASH_SAY]);
 });
+
+// 숙달 기준: 같은 활동·걸음의 최근 5번 중 4번이 별 3개면 다음 걸음, 별 1개가 3번 이어지면 앞 걸음
+test('쓰기 준비: 5번 중 4번 통과·되돌리기', async () => {
+  const { stepDecision, everMastered } = await import('../src/prewrite.js');
+  const d = (s, o) => stepDecision(s, o);
+  assert.equal(d([]), 'stay');
+  assert.equal(d([3]), 'stay', '한 번으로는 통과 아님');
+  assert.equal(d([3, 3, 3]), 'stay');
+  assert.equal(d([3, 3, 3, 3]), 'up', '네 번 연속이면 통과');
+  assert.equal(d([3, 2, 3, 3, 3]), 'up', '5번 중 4번');
+  assert.equal(d([3, 2, 3, 2, 3]), 'stay', '5번 중 3번은 아직');
+  assert.equal(d([3, 3, 3, 2, 2, 3]), 'stay', '오래된 성공은 창 밖으로 빠짐');
+  assert.equal(d([1, 1]), 'stay');
+  assert.equal(d([1, 1, 1]), 'down', '별 1개 세 번이면 한 걸음 앞으로');
+  assert.equal(d([1, 2, 1, 1]), 'stay', '별 2개가 끼면 이어진 실패가 아님');
+  assert.equal(d([3], { once: true }), 'up', "'한 번에' 설정");
+  assert.equal(d([2], { once: true }), 'stay');
+  assert.equal(d([1, 1, 1], { once: true }), 'down');
+  assert.equal(everMastered([true, true, false, true, true]), true);
+  assert.equal(everMastered([true, false, true, false, true, false]), false);
+  assert.equal(everMastered([false, true, true, true, true, false]), true, '중간 구간에서 넘었으면 숙달');
+});

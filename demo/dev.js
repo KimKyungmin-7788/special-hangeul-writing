@@ -1,7 +1,7 @@
 // 글씨 채점실(개발자 전용): 학생·교사가 보낸 글씨를 쓴 순서·빠르기 그대로 다시 보고, 개발자 점수·문제·메모를 붙인다.
 // 앱 채점(엔진)은 개발자 점수를 저장한 뒤에 보인다(먼저 보면 점수가 끌려가므로). '앱 채점 먼저 보기'로 바꿀 수 있다.
 import { evaluate, getTemplate, explainScore } from '../src/engine.js';
-import { ITEM_BY_ID, STEPS as PREP_STEPS, SHEET_W, parsePath, observe, stepTol, motion, PREP_LABELS, PREP_GROUPS, PREP_LABEL_BY_CODE, prepAppLabels } from '../src/prewrite.js';
+import { ITEM_BY_ID, STEPS as PREP_STEPS, SHEET_W, parsePath, observe, stepTol, motion, PREP_LABELS, PREP_GROUPS, PREP_LABEL_BY_CODE, prepAppLabels, ITEMS as PREP_ITEMS, AREAS as PREP_AREAS, everMastered, MASTERY } from '../src/prewrite.js';
 import { itemIcon } from './prep.js';
 import { ISSUE_NAMES_KO, speechKo, speechCase } from '../src/feedback-ko.js';
 import { LABELS, GROUPS as LABEL_GROUPS, EXCLUDE, EXCLUDE_KINDS, isExcluded, LABEL_BY_CODE, parseLabel, labelCodes, engineToLabels, primaryLabel, migrateLabels, migrateFeedback } from '../src/labels.js';
@@ -141,6 +141,67 @@ function setStatus(open) {
 $('statusBtn').onclick = () => setStatus($('status').hidden);
 for (const id of ['fWriter', 'fCh']) $(id).onkeydown = (e) => { if (e.key === 'Enter') load(); };
 $('refresh').onclick = () => load();
+
+// ---------- 쓰기 준비 진행(학생별 활동 × 걸음) ----------
+// 서버 기록으로 센다. 별 3개 = 관찰 코드(engine_issues)가 없음(앱의 별 3개 조건과 같은 기준). 칸을 누르면 그 학생·활동 글씨 목록
+async function fetchPrepRows() {
+  const out = [];
+  for (let off = 0; off < 20000; off += 1000) {
+    const q = new URLSearchParams({ select: 'writer,ch,prep_step,engine_issues,engine_score,created_at', prep_step: 'not.is.null', order: 'created_at.asc', limit: '1000', offset: String(off) });
+    const { rows } = await withAuth((t) => listAttempts(t, q.toString()));
+    out.push(...rows);
+    if (rows.length < 1000) break;
+  }
+  return out;
+}
+let prepRows = null, prepWho = '';
+function renderPrepProg() {
+  const box = $('prepProg');
+  const writers = [...new Set(prepRows.map((r) => r.writer || '이름 없음'))].sort();
+  if (!writers.length) { box.replaceChildren(el('p', { className: 'muted', textContent: '쓰기 준비 기록이 아직 없어요.' })); return; }
+  if (!writers.includes(prepWho)) prepWho = writers[0];
+  const pick = el('select'); pick.setAttribute('aria-label', '학생 고르기');
+  for (const w of writers) pick.append(el('option', { value: w, textContent: w, selected: w === prepWho }));
+  pick.onchange = () => { prepWho = pick.value; renderPrepProg(); };
+  const mine = prepRows.filter((r) => (r.writer || '이름 없음') === prepWho);
+  const by = {}; for (const r of mine) (by[`${r.ch}-${r.prep_step}`] ||= []).push(r);
+  let doneSteps = 0;
+  const table = el('table', { className: 'pp-table' });
+  table.append(el('tr', {}, el('th', { textContent: '활동' }), ...PREP_STEPS.map((s) => el('th', { textContent: `${'①②③④'[s.n - 1]} ${s.short}` }))));
+  for (const a of PREP_AREAS) for (const it of PREP_ITEMS.filter((x) => x.area === a.key)) {
+    const cells = PREP_STEPS.map((s) => {
+      const list = by[`P${it.id}-${s.n}`] || [];
+      if (!list.length) return el('td', { textContent: '' });
+      const ok = list.map((r) => !(r.engine_issues || []).length);
+      const m = everMastered(ok); if (m) doneSteps++;
+      const last = ok.slice(-MASTERY.window).map((v) => (v ? '●' : '○')).join('');
+      const b = el('button', { type: 'button', className: `pp-cell${m ? ' ok' : ''}` }, `${m ? '✓ ' : ''}`, el('span', { className: 'dots', textContent: last }), ` ${list.length}번`);
+      b.title = list.map((r) => `${fmtDate(r.created_at)} · ${!(r.engine_issues || []).length ? '★3' : '★3 아님'} · 참고 ${r.engine_score ?? '—'}점`).join('\n');
+      b.setAttribute('aria-label', `${it.id} ${it.name} ${s.name}: ${list.length}번, 최근 ${ok.slice(-MASTERY.window).filter(Boolean).length}번 성공${m ? ', 숙달' : ''}`);
+      b.onclick = () => { $('fWriter').value = prepWho; $('fCh').value = `P${it.id}`; $('fState').value = ''; $('fBand').value = ''; load(); $('list').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+      return el('td', {}, b);
+    });
+    if (cells.every((c) => !c.firstChild)) continue; // 해 본 적 없는 활동은 줄을 뺀다
+    table.append(el('tr', {}, el('td', { textContent: `${it.id} ${it.name}` }), ...cells));
+  }
+  const lastAt = mine.length ? fmtDate(mine[mine.length - 1].created_at) : '—';
+  box.replaceChildren(
+    el('div', { className: 'pp-head' }, el('h2', { textContent: '🧩 쓰기 준비 진행' }), pick,
+      el('span', { className: 'muted', textContent: `${mine.length}번 그림 · 숙달한 걸음 ${doneSteps}개 · 마지막 ${lastAt}` })),
+    el('p', { className: 'muted', textContent: `● 별 3개 ○ 아님(최근 ${MASTERY.window}번). ✓ = ${MASTERY.window}번 중 ${MASTERY.need}번 별 3개를 넘은 걸음. 칸을 누르면 그 글씨들을 아래 목록에 띄워요.` }),
+    table);
+}
+async function showPrepProg() {
+  const box = $('prepProg');
+  box.replaceChildren(el('p', { className: 'muted', textContent: '쓰기 준비 기록을 모으는 중이에요…' }));
+  try { prepRows = await fetchPrepRows(); renderPrepProg(); }
+  catch { box.replaceChildren(el('p', { className: 'err', textContent: '쓰기 준비 기록을 불러오지 못했어요.' })); }
+}
+$('prepProgBtn').onclick = () => {
+  const open = $('prepProg').hidden;
+  $('prepProg').hidden = !open; $('prepProgBtn').setAttribute('aria-pressed', String(open));
+  if (open) showPrepProg();
+};
 
 const SHOW_KEY = 'hw-dev-showEngine';
 try { $('showEngine').checked = localStorage.getItem(SHOW_KEY) === '1'; } catch {}
