@@ -23,7 +23,8 @@ const CSS = `
 `;
 let cssAdded = false;
 
-export function createLabelPicker(box, { value = null, star = null, withStar = false, withTags = false, onChange = () => {} } = {}) {
+// labels·groups를 주면 다른 항목 묶음으로 쓴다(예: 쓰기 준비 항목, src/prewrite.js PREP_LABELS)
+export function createLabelPicker(box, { value = null, star = null, withStar = false, withTags = false, labels = LABELS, groups = GROUPS, onChange = () => {} } = {}) {
   if (!cssAdded) { const st = document.createElement('style'); st.textContent = CSS; document.head.append(st); cssAdded = true; }
   // 상태: none(문제 없음), excl(점수 대상 아님: false 아님 · 'SCRIBBLE' 낙서 · 'MISTOUCH' 잘못 찍힘 · '' 예전 표시(까닭 모름)),
   //       sel(code → 0 꺼짐 / 1 살짝·켬 / 2 뚜렷), tags, star
@@ -42,7 +43,7 @@ export function createLabelPicker(box, { value = null, star = null, withStar = f
     if (S.excl !== false) return { labels: [S.excl ? `${EXCLUDE.code}.${S.excl}` : EXCLUDE.code], star: null };
     if (S.none) return { labels: [], star: null };
     const out = [];
-    for (const l of LABELS) {
+    for (const l of labels) {
       const v = S.sel[l.code]; if (!v) continue;
       out.push(l.code + (l.severity && v === 2 ? '!' : ''));
       if (l.code === 'SHAPE') for (const t of S.tags) out.push(`SHAPE.${t}`);
@@ -69,11 +70,11 @@ export function createLabelPicker(box, { value = null, star = null, withStar = f
     }
     if (S.excl === '') top.append(btn('예전 표시(까닭 모름)', true, 'excl', () => { S.excl = false; }, '예전 채점 제외 표시. 낙서나 잘못 찍힘으로 다시 골라 주세요'));
     wrap.append(top);
-    for (const g of GROUPS) {
+    for (const g of groups) {
       const row = document.createElement('div'); row.className = 'lp-row';
       const h = document.createElement('div'); h.className = 'lp-g'; h.innerHTML = `${g.name} <small>· ${g.note}</small>`;
       row.append(h);
-      for (const l of LABELS.filter((x) => x.group === g.key)) {
+      for (const l of labels.filter((x) => x.group === g.key)) {
         const v = S.sel[l.code] || 0;
         const text = l.severity && v ? `${l.name} · ${v === 2 ? '뚜렷' : '살짝'}` : l.name;
         const b = btn(text, v > 0, v === 2 ? 'strong' : '', () => {
@@ -86,7 +87,7 @@ export function createLabelPicker(box, { value = null, star = null, withStar = f
       }
       wrap.append(row);
     }
-    const picked = LABELS.filter((l) => S.sel[l.code]);
+    const picked = labels.filter((l) => S.sel[l.code]);
     if (withTags && S.sel.SHAPE) {
       const row = document.createElement('div'); row.className = 'lp-row';
       const h = document.createElement('span'); h.className = 'lp-hint'; h.textContent = '획 모양 세부(선택):'; row.append(h);

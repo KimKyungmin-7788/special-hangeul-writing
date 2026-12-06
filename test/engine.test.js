@@ -458,6 +458,43 @@ test('쓰기 준비: 21종 모양과 별', async () => {
   assert.ok(observe(circle, [half]).stars < 3, '반만 그린 원은 별 3개가 아님');
 });
 
+// 쓰기 준비 과정 관찰값(기록만): 바르게 그린 선과 흔들린 선·끊어 그은 선·둥글게 돈 모서리를 가른다
+test('쓰기 준비: 과정 관찰값(시간·끊김·흔들림·모서리)', async () => {
+  const { ITEMS, ITEM_BY_ID, parsePath, motion, resample, PREP_LABELS, prepAppLabels, observe } = await import('../src/prewrite.js');
+  // 고르게 따라 그린 선: 점마다 시각을 붙인다(1초에 높이 0.5만큼, 획 사이 0.6초 쉼)
+  const timed = (strokes) => { let t = 0; return strokes.map((s, k) => { if (k) t += 600; return resample(s, 0.01).map((p, i, a) => { if (i) t += (Math.hypot(p.x - a[i - 1].x, p.y - a[i - 1].y) / 0.5) * 1000; return { ...p, t: Math.round(t) }; }); }); };
+  for (const it of ITEMS) {
+    const m = motion(it, timed(parsePath(it.d).map((s) => s.pts)));
+    assert.equal(m.extraLifts, 0, `${it.id} 끊김 없음`);
+    assert.ok(m.jitter < 0.02, `${it.id} 흔들림 ${m.jitter}`);
+    if (m.endpointErr != null) assert.ok(m.endpointErr < 0.01, `${it.id} 끝점 ${m.endpointErr}`);
+    if (m.cornerErr != null) assert.ok(m.cornerErr < 0.02, `${it.id} 모서리 ${m.cornerErr}`);
+    assert.ok(m.durationMs > 0 && m.speed > 0.3 && m.speed < 0.7, `${it.id} 시간·속도 ${m.durationMs} ${m.speed}`);
+    assert.ok(m.speedCV < 0.3, `${it.id} 속도 고르기 ${m.speedCV}`);
+  }
+  const v = ITEM_BY_ID['05'], line = parsePath(v.d).map((s) => s.pts);
+  // 흔들린 선
+  const wobbly = line.map((s) => resample(s, 0.01).map((p, i) => ({ x: p.x + Math.sin(i * 1.9) * 0.012, y: p.y })));
+  assert.ok(motion(v, timed(wobbly)).jitter > 0.1, '흔들린 선');
+  // 크게 휘어 길에서 멀어진 선: 흔들림이 아니라 벗어난 거리로 잡는다
+  const swerve = line.map((s) => resample(s, 0.01).map((p, i) => ({ x: p.x + Math.sin(i / 8) * 0.1, y: p.y })));
+  const ms = motion(v, timed(swerve));
+  assert.ok(ms.devMax > 0.08 && ms.devMean > motion(v, timed(line)).devMean + 0.03, '크게 휜 선');
+  // 첫 세로선을 두 번 끊어 그음
+  const r0 = resample(line[0], 0.01), cut = [r0.slice(0, 20), r0.slice(20), ...line.slice(1)];
+  assert.equal(motion(v, timed(cut)).extraLifts, 1, '끊어 그음');
+  // 직각선(11)의 모서리를 둥글게 돎: 꼭짓점 근처를 대각으로 질러 감
+  const L = ITEM_BY_ID['11'], [a, b] = parsePath(L.d).map((s) => s.pts);
+  const corner = a[1], round = [a[0], { x: corner.x, y: corner.y - 0.12 }, { x: corner.x + 0.12, y: corner.y }, a[2]];
+  assert.ok(motion(L, timed([round, b])).cornerErr > motion(L, timed([a, b])).cornerErr + 0.02, '모서리 둥글림');
+  // 시각이 없으면 시간 값은 비운다
+  assert.equal(motion(v, line).durationMs, null);
+  // 평가 항목 8개, 앱이 짚는 항목은 별 계산 값에서만
+  assert.equal(PREP_LABELS.length, 8);
+  assert.deepEqual(prepAppLabels(v, observe(v, line)), []);
+  assert.ok(prepAppLabels(v, observe(v, [line[0]])).includes('P_PARTIAL'), '세로선 하나만 그림');
+});
+
 test('채점실 현황: 글자 × 점수대별로 채점 전·표본을 센다', async () => {
   const { tally } = await import('../demo/dev-status.js');
   const t = tally([

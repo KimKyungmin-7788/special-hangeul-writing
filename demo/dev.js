@@ -1,7 +1,7 @@
 // 글씨 채점실(개발자 전용): 학생·교사가 보낸 글씨를 쓴 순서·빠르기 그대로 다시 보고, 개발자 점수·문제·메모를 붙인다.
 // 앱 채점(엔진)은 개발자 점수를 저장한 뒤에 보인다(먼저 보면 점수가 끌려가므로). '앱 채점 먼저 보기'로 바꿀 수 있다.
 import { evaluate, getTemplate, explainScore } from '../src/engine.js';
-import { ITEM_BY_ID, STEPS as PREP_STEPS, SHEET_W, parsePath, observe, stepTol } from '../src/prewrite.js';
+import { ITEM_BY_ID, STEPS as PREP_STEPS, SHEET_W, parsePath, observe, stepTol, motion, PREP_LABELS, PREP_GROUPS, PREP_LABEL_BY_CODE, prepAppLabels } from '../src/prewrite.js';
 import { itemIcon } from './prep.js';
 import { ISSUE_NAMES_KO, speechKo, speechCase } from '../src/feedback-ko.js';
 import { LABELS, GROUPS as LABEL_GROUPS, EXCLUDE, EXCLUDE_KINDS, isExcluded, LABEL_BY_CODE, parseLabel, labelCodes, engineToLabels, primaryLabel, migrateLabels, migrateFeedback } from '../src/labels.js';
@@ -420,14 +420,18 @@ function open(id) {
   }
   // 평가 항목(11개 + 제외, 살짝/뚜렷, ★ 먼저 말할 것). 예전 표시는 새 항목으로 옮겨 보여 준다
   const chips = el('div');
-  const picker = createLabelPicker(chips, { value: migrateLabels(r.dev_issues), star: migrateFeedback(r.dev_feedback), withStar: true, withTags: true,
-    onChange: () => { updateHint(); changed(); } });
+  // 쓰기 준비 글씨는 쓰기 준비 평가 항목(src/prewrite.js)으로 고른다. 한글 항목·★·세부 이유는 쓰지 않는다
+  const picker = prepOf(r)
+    ? createLabelPicker(chips, { value: r.dev_issues ?? null, labels: PREP_LABELS, groups: PREP_GROUPS, onChange: () => { updateHint(); changed(); } })
+    : createLabelPicker(chips, { value: migrateLabels(r.dev_issues), star: migrateFeedback(r.dev_feedback), withStar: true, withTags: true,
+      onChange: () => { updateHint(); changed(); } });
   const note = el('textarea', { placeholder: '기준·이유를 직접 적어요 (예: 획이 떨림, 너무 기울어짐)', maxLength: 500, value: r.dev_note || '' });
   note.setAttribute('aria-label', '메모');
   const msg = el('p', { className: 'muted' }); msg.setAttribute('aria-live', 'polite');
   // 고른 문제 버튼에 맞는 기준 범위를 바로 보여 준다(엔진 점수가 아니라 교사 기준표에서). 범위를 벗어나면 알림
   const hint = el('div', { className: 'hint' }); hint.setAttribute('aria-live', 'polite');
   const updateHint = () => {
+    if (prepOf(r)) return; // 쓰기 준비는 아직 기준표가 없다(채점이 모이면 만든다)
     const { labels, star } = picker.get();
     hint.className = 'hint';
     if (isExcluded(labels)) { markRubric(null); hint.textContent = '점수 대상 아님(낙서·잘못 찍힘): 점수는 넣지 않아도 돼요. 점수 학습에서 빠져요.'; return; }
@@ -471,6 +475,23 @@ function open(id) {
       const pct = (v) => `${Math.round(v * 100)}%`;
       reveal.append(el('div', { className: 'vs-note', textContent: `덮은 비율 ${pct(o.cover)} · 경로 이탈 ${pct(o.stray)} · 연결 ${o.connected ? '됨' : '안 됨'} · ${PREP_STEPS[r.prep_step - 1].name}` }));
       if (r.dev_score != null) { const diff = o.score - r.dev_score; reveal.append(el('div', { className: Math.abs(diff) <= 10 ? 'v-ok' : 'v-warn', textContent: Math.abs(diff) <= 10 ? `✓ 참고 점수와 비슷해요(${Math.abs(diff)}점 차이).` : `! 참고 점수가 ${Math.abs(diff)}점 ${diff > 0 ? '높아요' : '낮아요'}.` })); }
+      // 평가 항목: 내가 고른 것과 앱이 지금 기준으로 짚는 것(끝점·벗어남·덜 그림·닫힘만)
+      const mine = Array.isArray(r.dev_issues) ? r.dev_issues.filter((c) => PREP_LABEL_BY_CODE[c]) : null;
+      const app = prepAppLabels(pItem, o), pname = (cs) => (cs.length ? cs.map((c) => PREP_LABEL_BY_CODE[c].name).join(', ') : '문제 없음');
+      if (mine) {
+        const miss = mine.filter((c) => !app.includes(c) && PREP_LABEL_BY_CODE[c].group === 'form' && c !== 'P_PROPORTION'), extra = app.filter((c) => !mine.includes(c));
+        reveal.append(el('div', { className: !miss.length && !extra.length ? 'v-ok' : 'v-warn', textContent: !miss.length && !extra.length
+          ? `✓ 모양 항목이 같아요(나: ${pname(mine)}).` : `! 나: ${pname(mine)} · 앱: ${pname(app)}` }));
+      }
+      // 과정 관찰값(기록만, 별에는 아직 안 씀): 교사 항목과 견주어 기준을 정할 재료
+      const m = motion(pItem, r.strokes.map((s) => s.map(([x, y, t]) => ({ x, y, t }))), { align: r.prep_step === 4 });
+      if (m) {
+        const f = (v, d = 2) => (v == null ? '—' : v.toFixed(d));
+        reveal.append(el('div', { className: 'vs-note', textContent: `과정(기록만): 걸린 시간 ${m.durationMs == null ? '—' : (m.durationMs / 1000).toFixed(1) + '초'}`
+          + ` · 펜 든 시간 ${m.pauseMs == null ? '—' : (m.pauseMs / 1000).toFixed(1) + '초'} · 더 끊음 ${m.extraLifts}번 · 끝점 거리 ${f(m.endpointErr, 3)}`
+          + ` · 모서리 거리 ${f(m.cornerErr, 3)} · 흔들림 ${f(m.jitter, 3)} · 벗어난 거리 평균 ${f(m.devMean, 3)}/최대 ${f(m.devMax, 3)}`
+          + ` · 속도 ${f(m.speed)} (고르기 ${f(m.speedCV)})` }));
+      }
       return;
     }
     const now = evaluate(r.ch, r.strokes.map((s) => s.map(([x, y]) => ({ x, y }))), { device: r.device, motorSupport: !!r.motor_support });
@@ -591,7 +612,7 @@ function open(id) {
 
   d.append(el('div', { className: 'detail' }, left, form));
   player.data = { ch: r.ch, prep: prepOf(r), tl: timeline(r.strokes, true) };
-  if (prepOf(r)) { chips.hidden = true; hint.hidden = true; form.querySelector('h3:nth-of-type(2)')?.setAttribute('hidden', ''); } // 평가 항목은 한글용
+  if (prepOf(r)) hint.hidden = true; // 쓰기 준비는 기준표가 아직 없어 범위 안내를 숨긴다(평가 항목은 쓰기 준비용으로 고른다)
   player.t = 0;
   requestAnimationFrame(() => { drawReplay(); play(); });
   if (r.dev_score == null) scoreIn.focus({ preventScroll: true });

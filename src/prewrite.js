@@ -198,3 +198,144 @@ export function sayFor(item, o) {
   if (o.cover < 0.6) return '모양을 끝까지 이어 그려요.';
   return '조금만 더 선을 따라 그려요.';
 }
+
+// ---------- 과정 관찰값(기록만: 별에는 아직 쓰지 않는다) ----------
+// 연구 정리(2026-12-06)의 기록 지표: 완료 시간, 시작·끝점 정확도, 도움 단계, 그리고 운동 조절(끊김·흔들림·속도·꺾임).
+// 서버에는 획마다 [x, y, 시각(ms, 첫 획 시작부터)]이 이미 저장되므로, 이 값들은 언제든 다시 계산할 수 있다.
+// 교사 채점이 쌓이면 이 값과 교사 평가 항목을 견주어 기준을 정한다(그 전에는 점수·별을 바꾸지 않는다).
+
+// 꺾이는 곳(35°보다 크게 방향이 바뀌는 곳). keyPoints와 같은 기준
+function cornersOf(stroke) {
+  const r = resample(stroke.pts, 0.01), out = [];
+  let last = 0;
+  for (let i = 3; i < r.length - 3; i++) {
+    const a = Math.atan2(r[i].y - r[i - 3].y, r[i].x - r[i - 3].x), b = Math.atan2(r[i + 3].y - r[i].y, r[i + 3].x - r[i].x);
+    let d = Math.abs(b - a); if (d > Math.PI) d = 2 * Math.PI - d;
+    if (d > 0.6 && i - last > 6) { out.push(r[i]); last = i; }
+  }
+  return out;
+}
+
+// 보고 그리기: 쓴 선의 테두리를 모양의 테두리에 맞추는 변환(획 구조와 시각은 그대로 둔다)
+function alignStrokes(strokes, T) {
+  const flat = strokes.flat();
+  const box = (pts) => { const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
+  const a = box(flat), b = box(T);
+  const k = Math.max(b.x1 - b.x0, b.y1 - b.y0) / Math.max(a.x1 - a.x0, a.y1 - a.y0, 1e-6);
+  const ax = (a.x0 + a.x1) / 2, ay = (a.y0 + a.y1) / 2, bx = (b.x0 + b.x1) / 2, by = (b.y0 + b.y1) / 2;
+  return strokes.map((s) => s.map((p) => ({ ...p, x: bx + (p.x - ax) * k, y: by + (p.y - ay) * k })));
+}
+
+// 이동 평균으로 매끈하게 한 선(흔들림을 재는 기준)
+function smoothLen(pts) {
+  const r = resample(pts, 0.01);
+  if (r.length < 7) return length(r);
+  // 양 끝 3점은 그대로 둔다(끝에서 창이 잘리면 선이 안쪽으로 끌려 짧아져 흔들림으로 잘못 잡힌다)
+  const s = r.map((p, i) => {
+    if (i < 3 || i > r.length - 4) return p;
+    const w = r.slice(i - 3, i + 4);
+    return { x: w.reduce((a, p) => a + p.x, 0) / w.length, y: w.reduce((a, p) => a + p.y, 0) / w.length };
+  });
+  return length(s);
+}
+
+/**
+ * 한 장을 그린 과정의 관찰값. 점은 {x, y, t?}(t: ms, 첫 획 시작부터). 시각이 없으면 시간 값은 null.
+ * 거리는 활동지 높이 단위, 속도는 높이/초.
+ */
+export function motion(item, userStrokes, { align = false } = {}) {
+  const target = parsePath(item.d);
+  const T = target.map((s) => resample(s.pts, 0.01));
+  let strokes = userStrokes.filter((s) => s.length > 1 && length(s) >= 0.02); // 잘못 찍힌 점은 뺀다
+  if (!strokes.length) return null;
+  if (align) strokes = alignStrokes(strokes, T.flat());
+  const ink = strokes.flatMap((s) => resample(s, 0.01)), allT = T.flat();
+  const hasTime = strokes.every((s) => s.every((p) => Number.isFinite(p.t)));
+
+  // 시작·끝점: 정답 획의 끝점마다 가장 가까운 '쓴 획의 끝점'까지 거리(방향은 따지지 않음). 닫힌 모양은 끝점이 없어 뺀다
+  const userEnds = strokes.flatMap((s) => [s[0], s[s.length - 1]]);
+  const targetEnds = target.filter((s) => !s.closed).flatMap((s) => [s.pts[0], s.pts[s.pts.length - 1]]);
+  const endErrs = targetEnds.map((p) => nearest(p, userEnds));
+  // 꺾이는 곳: 정답 꼭짓점에서 쓴 선까지 거리(둥글게 돌면 커진다)
+  const corners = target.flatMap(cornersOf);
+  const cornerErrs = corners.map((p) => nearest(p, ink));
+  // 흔들림: 쓴 선 길이 ÷ 매끈하게 한 선 길이 − 1 (곧고 고르면 0에 가깝다)
+  //   꺾임이 많은 모양은 바르게 그려도 매끈하게 하면 꼭짓점이 깎여 값이 생기므로, 정답 모양의 값을 빼서 활동끼리 견줄 수 있게 한다
+  const rawLen = strokes.reduce((a, s) => a + length(s), 0), smLen = strokes.reduce((a, s) => a + smoothLen(s), 0);
+  const baseRatio = target.reduce((a, s) => a + length(s.pts), 0) / target.reduce((a, s) => a + smoothLen(s.pts), 0);
+
+  const m = {
+    strokes: strokes.length,
+    extraLifts: Math.max(0, strokes.length - target.length), // 정답 획보다 더 끊어 그은 횟수
+    endpointErr: endErrs.length ? endErrs.reduce((a, v) => a + v, 0) / endErrs.length : null,
+    endpointMax: endErrs.length ? Math.max(...endErrs) : null,
+    cornerErr: cornerErrs.length ? cornerErrs.reduce((a, v) => a + v, 0) / cornerErrs.length : null,
+    jitter: smLen > 0 ? Math.max(0, rawLen / smLen - baseRatio) : 0,
+    // 흔들림(잔떨림)과 달리 크게 휘어 길에서 멀어진 정도: 쓴 선에서 정답 선까지 거리의 평균·최대(활동지 높이 단위)
+    devMean: ink.reduce((a, p) => a + nearest(p, allT), 0) / ink.length,
+    devMax: Math.max(...ink.map((p) => nearest(p, allT))),
+    durationMs: null, drawMs: null, pauseMs: null, speed: null, speedCV: null, cornerDwellMs: null,
+  };
+  if (!hasTime) return m;
+
+  const t0 = strokes[0][0].t, tEnd = strokes[strokes.length - 1].at(-1).t;
+  m.durationMs = tEnd - t0;
+  m.drawMs = strokes.reduce((a, s) => a + (s.at(-1).t - s[0].t), 0);
+  m.pauseMs = Math.max(0, m.durationMs - m.drawMs); // 펜을 들고 있던 시간
+  // 속도: 40ms 넘게 모은 구간마다 잰 속도의 평균과 고르기(변동계수: 작을수록 일정)
+  const v = [];
+  for (const s of strokes) {
+    let d = 0, from = s[0];
+    for (let i = 1; i < s.length; i++) {
+      d += Math.hypot(s[i].x - s[i - 1].x, s[i].y - s[i - 1].y);
+      const dt = s[i].t - from.t;
+      if (dt >= 40) { v.push((d / dt) * 1000); d = 0; from = s[i]; }
+    }
+  }
+  if (v.length) {
+    const mean = v.reduce((a, x) => a + x, 0) / v.length;
+    const sd = Math.sqrt(v.reduce((a, x) => a + (x - mean) ** 2, 0) / v.length);
+    m.speed = mean; m.speedCV = mean > 0 ? sd / mean : null;
+  }
+  // 꺾이는 곳에서 머문 시간: 꼭짓점 반경 0.06 안에 펜이 있던 시간의 평균
+  if (corners.length) {
+    const dwell = corners.map((c) => {
+      let ms = 0;
+      for (const s of strokes) for (let i = 1; i < s.length; i++) {
+        if (Math.hypot(s[i].x - c.x, s[i].y - c.y) <= 0.06 && Math.hypot(s[i - 1].x - c.x, s[i - 1].y - c.y) <= 0.06) ms += s[i].t - s[i - 1].t;
+      }
+      return ms;
+    });
+    m.cornerDwellMs = dwell.reduce((a, x) => a + x, 0) / dwell.length;
+  }
+  return m;
+}
+
+// ---------- 교사 평가 항목(쓰기 준비용) ----------
+// 한글 평가 항목(src/labels.js)과 따로 둔다. 서버 dev_issues에 이 코드로 저장한다(점수 대상 아님은 한글과 같은 EXCLUDE 코드).
+export const PREP_GROUPS = [
+  { key: 'form', name: '모양 따라가기', note: '시각-운동 통합' },
+  { key: 'motor', name: '움직임 조절', note: '운동 조절' },
+];
+export const PREP_LABELS = [
+  { code: 'P_ENDS', name: '끝점 못 닿음', group: 'form', def: '시작점이나 끝점까지 잇지 못했다', measure: 'endpointErr' },
+  { code: 'P_STRAY', name: '벗어남', group: 'form', def: '통로·선을 따라가지 못하고 벗어났다', measure: 'stray' },
+  { code: 'P_PARTIAL', name: '덜 그림', group: 'form', def: '모양의 일부를 빠뜨렸다', measure: 'cover' },
+  { code: 'P_OPEN', name: '닫지 못함', group: 'form', def: '원·사각형·삼각형을 닫지 못했다', measure: 'connected' },
+  { code: 'P_PROPORTION', name: '크기·비율 다름', group: 'form', def: '보고 그리기에서 모양이 찌그러지거나 크기가 다르다', measure: null },
+  { code: 'P_CORNER', name: '모서리 둥글림', group: 'motor', def: '직각·꺾이는 곳을 둥글게 돌았다', measure: 'cornerErr' },
+  { code: 'P_WOBBLY', name: '흔들림', group: 'motor', def: '선이 지글지글 흔들린다', measure: 'jitter' },
+  { code: 'P_BROKEN', name: '자주 끊김', group: 'motor', def: '한 선을 여러 번 끊어 그었다', measure: 'extraLifts' },
+];
+export const PREP_LABEL_BY_CODE = Object.fromEntries(PREP_LABELS.map((l) => [l.code, l]));
+
+// 앱이 지금 기준으로 짚을 수 있는 항목(별 계산에 쓰는 값만). 새 관찰값(모서리·흔들림·끊김)은 기준이 정해지기 전이라 짚지 않는다
+export function prepAppLabels(item, o) {
+  if (!o || o.stars === 0) return [];
+  const closed = parsePath(item.d).some((s) => s.closed);
+  const out = [];
+  if (!o.connected) out.push(closed ? 'P_OPEN' : 'P_ENDS');
+  if (o.stray > STAR_RULES.three.stray) out.push('P_STRAY');
+  if (o.cover < STAR_RULES.three.cover) out.push('P_PARTIAL');
+  return out;
+}
