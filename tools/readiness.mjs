@@ -98,7 +98,7 @@ export function readiness() {
   return { date: new Date().toISOString().slice(0, 10), ready: checks.every((c) => c.ok), passed: checks.filter((c) => c.ok).length, total: checks.length, checks, trial: t };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) { // 한글 경로는 URL에서 인코딩되므로 같은 방식으로 바꿔 비교
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) { // 한글 경로는 URL에서 인코딩되므로 같은 방식으로 바꿔 비교
   const r = readiness();
   if (process.argv.includes('--json')) { console.log(JSON.stringify(r, null, 2)); }
   else {

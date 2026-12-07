@@ -620,3 +620,20 @@ test('함께 채점: 쓰기 준비 세트는 영역을 고르게', async () => {
   const patch = attemptPatch({ grade: 'B', score: null, main_issue: 'P_STRAY' }, 'u1');
   assert.deepEqual(patch.dev_issues, ['P_STRAY']); assert.equal(patch.dev_feedback, null);
 });
+
+// 버전 빠뜨림 막기: 고정된 시험 글씨의 채점 결과(지문)가 저장된 것과 같아야 한다.
+// 다르면 버전·날짜를 올리고 docs/versions.md에 적은 뒤 node tools/fingerprint.mjs (버전을 안 올리면 도구가 거부)
+test('버전: 채점 결과가 바뀌면 버전을 올렸는지', async () => {
+  const fs = await import('node:fs');
+  const { fingerprint } = await import('../tools/fingerprint.mjs');
+  const saved = JSON.parse(fs.readFileSync(new URL('./version-fingerprint.json', import.meta.url), 'utf8'));
+  const now = fingerprint();
+  for (const k of ['engine', 'prep']) {
+    const name = k === 'engine' ? '한글 엔진(src/engine.js ENGINE_VERSION)' : '쓰기 준비(src/prewrite.js PREP_VERSION)';
+    assert.deepEqual(now[k], saved[k], now[k].hash !== saved[k].hash
+      ? `${name}: 채점 결과가 바뀌었어요. 버전·날짜를 올리고 docs/versions.md에 적은 뒤 node tools/fingerprint.mjs`
+      : `${name}: 버전을 바꿨으면 node tools/fingerprint.mjs로 지문을 다시 써요`);
+  }
+  const doc = fs.readFileSync(new URL('../docs/versions.md', import.meta.url), 'utf8');
+  assert.ok(doc.includes(`| ${now.engine.version} |`) && doc.includes(`| ${now.prep.version} |`), 'docs/versions.md에 지금 버전이 있어야 해요');
+});

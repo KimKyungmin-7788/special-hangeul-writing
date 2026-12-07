@@ -20,4 +20,5 @@
 - 채점실 제출분 반영: 매일 21:51(한국) 예약 작업이 이 세션을 깨우면 `tools/APPLY.md` 절차대로 한다. 채점 규칙(`src/engine.js`)은 자동으로 바꾸지 않고 `docs/engine-report.md`에 제안만 한다.
 - 2단계(점수 보정 학습) 신호: 반영 때 `tools/readiness.mjs` 조건을 모두 넘으면 한 번만 알린다. 학습모델은 운영자 승인 뒤에 만든다.
 - 쓰기 준비(`src/prewrite.js`) 판정·평가 항목을 고칠 때는 `docs/prewrite.md`를 읽는다.
+- 채점 결과(한글 엔진·쓰기 준비 별)를 바꾸면 `docs/versions.md` 규칙대로 버전·날짜를 올린다(작게 끝자리, 크게 앞자리).
 - 확인: `npm test`

@@ -46,7 +46,9 @@ export const STEPS = [
   { n: 4, name: '보고 그리기', short: '보고 그리기' },
 ];
 
+// 별·참고 점수가 바뀌면 올린다(한글 엔진과 같은 규칙, docs/versions.md)
 export const PREP_VERSION = 'prep-0.1';
+export const PREP_DATE = '2026-11-26';
 // 걸음별 허용 폭(활동지 높이 기준). 통로는 선생님 설정(넓게/좁게)
 export function stepTol(step, lane = 'wide') { return step === 1 ? (lane === 'narrow' ? 0.055 : 0.085) : step === 4 ? 0.11 : 0.09; }
 // 서버 engine_issues에 남길 관찰 코드

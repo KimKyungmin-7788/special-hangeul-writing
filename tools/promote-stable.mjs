@@ -21,7 +21,7 @@ fs.rmSync(dst, { recursive: true, force: true });
 fs.mkdirSync(dst);
 for (const f of fs.readdirSync(src).filter((n) => n.endsWith('.js'))) fs.copyFileSync(new URL(f, src), new URL(f, dst));
 
-const { ENGINE_VERSION } = await import(new URL('engine.js', dst));
-const info = { engine: ENGINE_VERSION, commit: sh('git rev-parse --short HEAD'), promotedAt: new Date().toISOString() };
+const { ENGINE_VERSION, ENGINE_DATE } = await import(new URL('engine.js', dst));
+const info = { engine: ENGINE_VERSION, engineDate: ENGINE_DATE, commit: sh('git rev-parse --short HEAD'), promotedAt: new Date().toISOString() };
 fs.writeFileSync(new URL('version.json', dst), JSON.stringify(info, null, 2) + '\n');
 console.log(`stable/ 승격 완료: 엔진 ${info.engine} (커밋 ${info.commit})`);

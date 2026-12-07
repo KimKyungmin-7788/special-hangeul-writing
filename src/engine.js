@@ -5,8 +5,10 @@
 import { CONSONANTS } from './strokes-consonants.js';
 import { VOWELS } from './strokes-vowels.js';
 
-// 채점 규칙이 바뀌면 올린다. 서버에 저장한 글씨마다 어느 엔진으로 채점했는지 남긴다
+// 채점 결과가 바뀌면 올린다(작게 바뀌면 끝자리 0.6 → 0.6.1, 크게 바뀌면 0.6 → 0.7). 날짜도 함께.
+// 서버에 저장한 글씨마다 어느 엔진으로 채점했는지 남긴다. 기록: docs/versions.md, 빠뜨리면 npm test가 알려 준다
 export const ENGINE_VERSION = '0.6';
+export const ENGINE_DATE = '2026-12-02';
 
 const N = 32; // 획 하나를 다시 찍을 점 개수
 
