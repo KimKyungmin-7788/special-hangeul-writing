@@ -194,7 +194,7 @@ export function createPrep(api) {
   function choose(id, s) {
     item = ITEM_BY_ID[id]; const done = progress()[id] || 0;
     step = s || Math.min(4, done + 1);
-    clearTimeout(advanceTimer); api.clearNote(); api.toast(''); reset(); renderSteps(); api.refreshGrid();
+    clearTimeout(advanceTimer); api.clearNote(); api.toast(''); reset(); renderSteps(); api.refreshGrid(); api.resetModel();
   }
   const progressText = () => { const p = progress(); return `${ITEMS.filter((it) => (p[it.id] || 0) >= 4).length}/${ITEMS.length}`; };
 
@@ -270,6 +270,41 @@ export function createPrep(api) {
     anim = requestAnimationFrame(tick);
   }
 
+  // ---------- 시범 칸(모델링) ----------
+  // 활동지 옆에서 이 모양을 그리는 모습을 계속 되풀이해 보여 준다. 재생·멈춤·속도는 demo.js가 한글 시범과 함께 맡는다.
+  const mv = $('prepModel'), mc = mv.getContext('2d');
+  let MW = 0, MH = 0, plan = null;
+  mv.addEventListener('pointerdown', () => api.toast('여기는 시범이에요. 활동지에 그려요 ✏️'));
+  function fitModel(widthPx) {
+    const w = Math.max(120, Math.round(widthPx)), h = Math.round(w / SHEET_W), dpr = window.devicePixelRatio || 1;
+    mv.style.width = `${w}px`; mv.style.height = `${h}px`; mv.width = w * dpr; mv.height = h * dpr; MW = w; MH = h;
+    mc.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function modelPlan() {
+    if (plan && plan.item === item) return plan;
+    let t = 0;
+    const lens = parsePath(item.d).map((s) => resample(s.pts, 0.01));
+    const spans = lens.map((p, i) => { const a = t + (i ? 250 : 0), b = a + 500 + p.length * 9; t = b; return [a, b]; });
+    return (plan = { item, lens, spans, total: t + 1400 });
+  }
+  function drawModel(time) {
+    if (!MW) return;
+    const { lens, spans, total } = modelPlan(), t = time % total;
+    const line = (pts) => { mc.beginPath(); pts.forEach((p, i) => (i ? mc.lineTo(p.x * MH, p.y * MH) : mc.moveTo(p.x * MH, p.y * MH))); mc.stroke(); };
+    mc.clearRect(0, 0, MW, MH); mc.lineCap = 'round'; mc.lineJoin = 'round'; mc.lineWidth = Math.max(3, MH * 0.03);
+    mc.strokeStyle = 'rgba(61,99,184,.14)'; lens.forEach(line); // 모양 전체를 아주 옅게
+    lens.forEach((p, k) => {
+      const [a, b] = spans[k]; if (t < a) return;
+      const f = Math.min(1, (t - a) / (b - a)), part = p.slice(0, Math.max(2, Math.round(p.length * f)));
+      mc.strokeStyle = '#3d63b8'; line(part);
+      if (f < 1) { // 지금 그리는 획은 끝에 캐릭터(또는 점)
+        const tip = part[part.length - 1];
+        if (charOn()) sprite(mc, pair(k)[0], tip.x * MH, tip.y * MH, Math.max(12, MH * 0.1) * 0.75);
+        else { mc.fillStyle = '#3d63b8'; mc.beginPath(); mc.arc(tip.x * MH, tip.y * MH, 5, 0, 7); mc.fill(); }
+      }
+    });
+  }
+
   // ---------- 확인 ----------
   function done() {
     clearTimeout(autoTimer); stopAnim();
@@ -302,5 +337,5 @@ export function createPrep(api) {
   }
   function clear() { clearTimeout(autoTimer); clearTimeout(advanceTimer); api.clearNote(); reset(); }
 
-  return { fit, draw, demo, done, clear, renderItems, renderSteps, progressText, choose, reset, get item() { return item; }, get step() { return step; } };
+  return { fit, fitModel, drawModel, draw, demo, done, clear, renderItems, renderSteps, progressText, choose, reset, get item() { return item; }, get step() { return step; } };
 }

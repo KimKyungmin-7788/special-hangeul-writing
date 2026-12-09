@@ -47,12 +47,12 @@ export const STEPS = [
 ];
 
 // 별·참고 점수가 바뀌면 올린다(한글 엔진과 같은 규칙, docs/versions.md)
-export const PREP_VERSION = 'prep-0.1';
-export const PREP_DATE = '2026-11-26';
+export const PREP_VERSION = 'prep-0.2';
+export const PREP_DATE = '2026-12-09';
 // 걸음별 허용 폭(활동지 높이 기준). 통로는 선생님 설정(넓게/좁게)
 export function stepTol(step, lane = 'wide') { return step === 1 ? (lane === 'narrow' ? 0.055 : 0.085) : step === 4 ? 0.11 : 0.09; }
 // 서버 engine_issues에 남길 관찰 코드
-export function obsCodes(o) { return [o.connected ? null : 'NOT_CONNECTED', o.stray > 0.2 ? 'STRAY' : null, o.cover < 0.85 ? 'LOW_COVER' : null].filter(Boolean); }
+export function obsCodes(o) { return [o.connected ? null : 'NOT_CONNECTED', o.stray > 0.2 ? 'STRAY' : null, o.cover < 0.85 ? 'LOW_COVER' : null, o.oneStroke === false ? 'BROKEN' : null, o.farStray ? 'FAR_STRAY' : null].filter(Boolean); }
 
 export const VIEW = { x: -4, y: -4, w: 118, h: 58 };
 export const SHEET_W = VIEW.w / VIEW.h;
@@ -160,41 +160,47 @@ export function keyPoints(stroke, maxGap = 0.16) {
 export const STAR_RULES = { three: { cover: 0.85, stray: 0.2 }, two: { cover: 0.6, stray: 0.4 } };
 const nearest = (p, pts) => { let m = Infinity; for (const q of pts) { const d = Math.hypot(p.x - q.x, p.y - q.y); if (d < m) m = d; } return m; };
 
-// 보고 그리기: 학생은 활동지 아무 데나 그리므로, 쓴 선의 테두리를 모양의 테두리에 맞춘 뒤 견준다(가로세로 같은 비율)
-function alignTo(ink, T) {
-  const box = (pts) => { const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
-  const a = box(ink), b = box(T);
-  const k = Math.max(b.x1 - b.x0, b.y1 - b.y0) / Math.max(a.x1 - a.x0, a.y1 - a.y0, 1e-6);
-  const ax = (a.x0 + a.x1) / 2, ay = (a.y0 + a.y1) / 2, bx = (b.x0 + b.x1) / 2, by = (b.y0 + b.y1) / 2;
-  return ink.map((p) => ({ x: bx + (p.x - ax) * k, y: by + (p.y - ay) * k }));
-}
+// 한 번에 긋기(2026-12-09 운영자 결정): 정답 획마다 '쓴 획 하나'가 그 획을 거의 다 덮어야 한다. 끊어 이어 그리면 별 1개
+export const ONE_STROKE_COVER = 0.8;
+// 크게 벗어남: 쓴 선의 한 점이라도 정답 선에서 허용 폭의 2배보다 멀면 별 1개(벗어난 비율이 작아도)
+export const FAR_STRAY_TOL = 2;
 
 export function observe(item, userStrokes, { tol = 0.09, step = 1, align = false } = {}) {
   const target = parsePath(item.d);
   const T = target.map((s) => resample(s.pts, 0.01));
-  let ink = userStrokes.filter((s) => s.length > 1).flatMap((s) => resample(s, 0.01));
-  if (align && ink.length) ink = alignTo(ink, T.flat());
-  if (!ink.length) return { stars: 0, cover: 0, stray: 1, connected: false, step, perStroke: target.map(() => ({ cover: 0, ends: false })), score: 0 };
+  let lines = userStrokes.filter((s) => s.length > 1 && length(s) >= 0.02).map((s) => resample(s, 0.01)); // 잘못 찍힌 점은 뺀다
+  if (align && lines.length) lines = alignStrokes(lines, T.flat());
+  const ink = lines.flat();
+  if (!ink.length) return { stars: 0, cover: 0, stray: 1, connected: false, oneStroke: false, farStray: false, step, perStroke: target.map(() => ({ cover: 0, ends: false, single: 0 })), score: 0 };
   const perStroke = T.map((pts, k) => {
     const cover = pts.filter((p) => nearest(p, ink) <= tol).length / pts.length;
     const ends = target[k].closed
       ? pts.slice(0, Math.max(2, Math.round(pts.length * 0.06))).concat(pts.slice(-Math.max(2, Math.round(pts.length * 0.06)))).every((p) => nearest(p, ink) <= tol * 1.2)
       : nearest(pts[0], ink) <= tol * 1.2 && nearest(pts[pts.length - 1], ink) <= tol * 1.2;
-    return { cover, ends };
+    // 쓴 획 하나가 이 정답 획을 덮은 비율 중 가장 큰 값
+    const single = Math.max(...lines.map((l) => pts.filter((p) => nearest(p, l) <= tol).length / pts.length));
+    return { cover, ends, single };
   });
   const allT = T.flat();
   const cover = allT.filter((p) => nearest(p, ink) <= tol).length / allT.length;
-  const stray = ink.filter((p) => nearest(p, allT) > tol).length / ink.length;
+  const dist = ink.map((p) => nearest(p, allT));
+  const stray = dist.filter((d) => d > tol).length / ink.length;
   const connected = perStroke.every((s) => s.ends);
+  const oneStroke = perStroke.every((s) => s.single >= ONE_STROKE_COVER);
+  const farStray = Math.max(...dist) > tol * FAR_STRAY_TOL;
   const R = STAR_RULES;
-  const stars = cover >= R.three.cover && stray <= R.three.stray && connected ? 3 : cover >= R.two.cover && stray <= R.two.stray ? 2 : 1;
-  return { stars, cover, stray, connected, step, perStroke, score: Math.round(100 * (0.6 * cover + 0.4 * (1 - stray))) };
+  let stars = cover >= R.three.cover && stray <= R.three.stray && connected ? 3 : cover >= R.two.cover && stray <= R.two.stray ? 2 : 1;
+  let score = Math.round(100 * (0.6 * cover + 0.4 * (1 - stray)));
+  if (!oneStroke || farStray) { stars = 1; score = Math.round(score / 2); } // 끊어 그렸거나 크게 벗어나면 별 1개, 참고 점수 절반
+  return { stars, cover, stray, connected, oneStroke, farStray, step, perStroke, score };
 }
 
 export function sayFor(item, o) {
   const closed = parsePath(item.d).some((s) => s.closed);
   if (o.stars === 3) return closed ? '잘 닫았어요! 멋져요.' : '끝까지 잘 이었어요!';
   if (o.stars === 0) return '선을 그려 봐요.';
+  if (!o.oneStroke && o.cover >= 0.6) return '펜을 떼지 말고 한 번에 쭉 그려요.';
+  if (o.farStray) return '시범처럼 선을 따라 그려요.';
   if (!o.connected && o.cover >= 0.6) return closed ? '처음 자리까지 돌아와서 닫아요.' : '끝점까지 닿게 그려요.';
   if (o.stray > 0.4) return '선을 따라 천천히 그려요.';
   if (o.cover < 0.6) return '모양을 끝까지 이어 그려요.';
@@ -331,14 +337,15 @@ export const PREP_LABELS = [
 ];
 export const PREP_LABEL_BY_CODE = Object.fromEntries(PREP_LABELS.map((l) => [l.code, l]));
 
-// 앱이 지금 기준으로 짚을 수 있는 항목(별 계산에 쓰는 값만). 새 관찰값(모서리·흔들림·끊김)은 기준이 정해지기 전이라 짚지 않는다
+// 앱이 지금 기준으로 짚을 수 있는 항목(별 계산에 쓰는 값만). 모서리·흔들림은 기준이 정해지기 전이라 짚지 않는다. 끊김은 prep-0.2부터 별에 들어가 짚는다
 export function prepAppLabels(item, o) {
   if (!o || o.stars === 0) return [];
   const closed = parsePath(item.d).some((s) => s.closed);
   const out = [];
   if (!o.connected) out.push(closed ? 'P_OPEN' : 'P_ENDS');
-  if (o.stray > STAR_RULES.three.stray) out.push('P_STRAY');
+  if (o.stray > STAR_RULES.three.stray || o.farStray) out.push('P_STRAY');
   if (o.cover < STAR_RULES.three.cover) out.push('P_PARTIAL');
+  if (o.oneStroke === false) out.push('P_BROKEN');
   return out;
 }
 

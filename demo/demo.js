@@ -275,6 +275,7 @@ function sendToCarousel(a) {
 // 켜고 끄기(획순 시범 버튼)와 재생·멈춤(칸 오른쪽 위 버튼)은 이 기기에 기억한다.
 const model = $('model'), mctx = model.getContext('2d');
 const modelWrap = $('modelWrap'), modelPlayBtn = $('modelPlay'), modelBtn = $('modelBtn');
+const prepModelWrap = $('prepModelWrap'), prepModelPlay = $('prepModelPlay');
 const MODEL_ON_KEY = 'hw-pref-modelOn', MODEL_PLAY_KEY = 'hw-pref-modelPlay', MODEL_SPEED_KEY = 'hw-pref-modelSpeed';
 const speedBtns = [...document.querySelectorAll('.speed button')];
 let modelSpeed = 1; // 0.6 느리게, 1 보통, 1.6 빠르게
@@ -326,6 +327,7 @@ function drawPencil(c, x, y) {
 
 function drawModel() {
   if (!modelOn) return;
+  if (group === 'prep') { prep.drawModel(modelT); return; } // 쓰기 준비는 활동지 옆 시범 칸(demo/prep.js)
   const c = mctx, { spans, total } = modelPlan();
   const t = modelT % total;
   const seg = (pts, color, w) => {
@@ -374,8 +376,11 @@ function syncModel() {
   document.querySelector('main').classList.toggle('with-model', modelOn);
   modelBtn.setAttribute('aria-pressed', String(modelOn));
   speedBtns.forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.speed) === modelSpeed)));
-  modelPlayBtn.textContent = modelPlaying ? '❚❚' : '▶';
+  modelPlayBtn.textContent = prepModelPlay.textContent = modelPlaying ? '❚❚' : '▶';
   modelPlayBtn.setAttribute('aria-label', modelPlaying ? '획순 시범 멈추기' : '획순 시범 재생');
+  prepModelPlay.setAttribute('aria-label', modelPlaying ? '시범 멈추기' : '시범 재생');
+  prepModelWrap.hidden = !modelOn;
+  if (group === 'prep') prepLayout();
   if (modelRaf) cancelAnimationFrame(modelRaf);
   modelRaf = null; modelLast = null;
   if (modelOn && modelPlaying) modelRaf = requestAnimationFrame(modelTick);
@@ -399,7 +404,7 @@ model.addEventListener('pointerdown', () => {
   const w = $('padWrap'); w.classList.remove('nudge'); void w.offsetWidth; w.classList.add('nudge');
   setTimeout(() => w.classList.remove('nudge'), 1900);
 });
-modelPlayBtn.onclick = () => {
+modelPlayBtn.onclick = prepModelPlay.onclick = () => {
   modelPlaying = !modelPlaying;
   try { localStorage.setItem(MODEL_PLAY_KEY, modelPlaying ? '1' : '0'); } catch {}
   syncModel();
@@ -833,6 +838,7 @@ const prep = createPrep({
   scratch: { start: () => scratch.start(), speed: (v) => scratch.speed(v), stop: () => scratch.stop() },
   ding: () => prepDing(),
   clearNote: () => $('result').replaceChildren(),
+  resetModel: () => resetModel(),
   refreshGrid: () => { if (group === 'prep') renderGrid(); },
   showResult: (r) => showPrepResult(r),
   // 쓰기 준비 글씨 보내기(둘러보기는 보내지 않음). 끊기면 한글 글씨와 같은 보내기 대기열에 넣는다
@@ -880,14 +886,19 @@ function prepDing() {
     o.connect(g).connect(ac.destination); o.start(t + d); o.stop(t + d + 0.4);
   });
 }
-// 활동지는 종이 줄 너비를 쓰되 너무 크지 않게(가로 760px까지)
-const prepWidth = () => Math.min(document.querySelector('.paper-col').clientWidth || 2 * padSize + PAD_GAP, 760);
+// 활동지는 종이 줄 너비를 쓰되 너무 크지 않게(가로 760px까지). 시범을 켜면 오른쪽에 시범 칸(활동지의 2/3 크기)
+function prepLayout() {
+  const avail = document.querySelector('.paper-col').clientWidth || 2 * padSize + PAD_GAP;
+  if (!modelOn) { prep.fit(Math.min(avail, 760)); return; }
+  const w = Math.min(avail - PAD_GAP, 1100);
+  prep.fit(w * 0.6); prep.fitModel(w * 0.4); drawModel();
+}
 function setMode(isPrep) {
   document.body.classList.toggle('prep-mode', isPrep);
   $('prepWrap').hidden = !isPrep;
   $('doneBtn').textContent = isPrep ? '다 그렸어요' : '다 썼어요';
   $('animBtn').textContent = isPrep ? '▶ 그리는 법' : '▶ 획순 보기';
-  if (isPrep) { cancelAuto(); cancelAdvance(); $('result').replaceChildren(); toast(''); prep.fit(prepWidth()); prep.renderSteps(); prep.reset(); }
+  if (isPrep) { cancelAuto(); cancelAdvance(); $('result').replaceChildren(); toast(''); prepLayout(); prep.renderSteps(); prep.reset(); }
 }
 
 // 탭 바꾸기. 마지막에 본 탭은 쓰는 사람(작성자 코드)마다 이 기기에 기억해, 다음에 열면 그 탭으로 시작한다
@@ -967,7 +978,7 @@ function setPadSize(px, save = true) {
   fitCanvas();
   fitModel();
   placeNote();
-  if (group === 'prep') prep.fit(prepWidth());
+  if (group === 'prep') prepLayout();
   if (save) { try { localStorage.setItem(PAD_KEY, (padSize / PX_PER_CM).toFixed(2)); } catch {} }
 }
 let padDrag = null;

@@ -366,7 +366,10 @@
   @media (max-width: 640px) { .prep-area { min-width: 100%; } }
   body.prep-mode .pad-row { display: none; }
   body.prep-mode .work > .carousel-wrap { visibility: hidden; }
-  body.prep-mode #modelBtn { display: none; }
+  /* 쓰기 준비 시범 칸: 활동지 오른쪽에 조금 작게(한글 시범 칸과 같은 모양) */
+  .prep-pair { display: flex; gap: 28px; align-items: flex-end; justify-content: center; width: 100%; }
+  .prep-model[hidden] { display: none; }
+  #prepModel { display: block; background: #f4f6fb; border: 8px solid #2f3542; border-radius: 16px; touch-action: manipulation; cursor: default; box-sizing: content-box; }
   .set-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
   .set-links button, .set-links a { font: inherit; font-size: 14px; color: var(--accent); background: none; border: 0; padding: 6px 0; cursor: pointer; text-decoration: underline; }
   /* ================= 자리 고정 (2026-11-23) =================
@@ -517,7 +520,21 @@
         <!-- 쓰기 준비(선 긋기·형태 21종): 쓰기 칸과 시범 칸 자리를 합친 가로 활동지 한 장. demo/prep.js -->
         <div class="prep-wrap" id="prepWrap" hidden>
           <div class="prep-steps" id="prepSteps"></div>
-          <canvas id="prepPad" aria-label="쓰기 준비 활동지"></canvas>
+          <div class="prep-pair">
+            <canvas id="prepPad" aria-label="쓰기 준비 활동지"></canvas>
+            <div class="prep-model" id="prepModelWrap">
+              <div class="box-cap demo"><span class="tag">📺 시범</span> 보기만 해요</div>
+              <canvas id="prepModel" role="img" aria-label="그리는 법 시범"></canvas>
+              <div class="model-bar">
+                <div class="speed" role="group" aria-label="시범 속도">
+                  <button type="button" data-speed="0.6" aria-pressed="false" aria-label="느리게">느림</button>
+                  <button type="button" data-speed="1" aria-pressed="true">보통</button>
+                  <button type="button" data-speed="1.6" aria-pressed="false" aria-label="빠르게">빠름</button>
+                </div>
+                <button class="model-play" id="prepModelPlay" type="button" aria-label="시범 멈추기">❚❚</button>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="pad-row" id="padRow">
         <div class="pad-wrap" id="padWrap">

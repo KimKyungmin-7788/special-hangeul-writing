@@ -442,7 +442,7 @@ test('뭉갬 후보: 측정값만 남기고 점수는 그대로', () => {
 
 // 쓰기 준비 21종(src/prewrite.js): 모양이 활동지 안에 있고, 그대로 따라 그리면 어느 방향이든 별 3개
 test('쓰기 준비: 21종 모양과 별', async () => {
-  const { ITEMS, parsePath, observe, SHEET_W } = await import('../src/prewrite.js');
+  const { ITEMS, parsePath, observe, obsCodes, resample, SHEET_W } = await import('../src/prewrite.js');
   assert.equal(ITEMS.length, 21);
   assert.deepEqual(ITEMS.map((i) => i.id), Array.from({ length: 21 }, (_, k) => String(k + 5).padStart(2, '0')));
   for (const it of ITEMS) {
@@ -456,6 +456,16 @@ test('쓰기 준비: 21종 모양과 별', async () => {
   }
   const circle = ITEMS.find((i) => i.id === '10'), half = parsePath(circle.d)[0].pts.slice(0, 12);
   assert.ok(observe(circle, [half]).stars < 3, '반만 그린 원은 별 3개가 아님');
+  // 한 번에 긋기(prep-0.2): 같은 모양을 끊어 이어 그리면 별 1개, 크게 벗어나면 별 1개
+  for (const it of ITEMS) {
+    const parts = parsePath(it.d).flatMap((s) => { const p = resample(s.pts, 0.01), m = Math.floor(p.length / 2); return [p.slice(0, m + 1), p.slice(m)]; });
+    const o = observe(it, parts);
+    assert.ok(o.stars === 1 && !o.oneStroke && obsCodes(o).includes('BROKEN'), `${it.id} 끊어 그림 → 별 ${o.stars}`);
+  }
+  const line = parsePath(ITEMS.find((i) => i.id === '05').d).map((s) => s.pts);
+  const bump = line.map((pts, k) => (k ? pts : [...pts.slice(0, 1), { x: pts[0].x + 0.25, y: 0.5 }, ...pts.slice(-1)]));
+  const far = observe(ITEMS.find((i) => i.id === '05'), bump);
+  assert.ok(far.farStray && far.stars === 1, `크게 휜 선 → 별 ${far.stars}`);
 });
 
 // 쓰기 준비 과정 관찰값(기록만): 바르게 그린 선과 흔들린 선·끊어 그은 선·둥글게 돈 모서리를 가른다
