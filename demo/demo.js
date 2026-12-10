@@ -4,6 +4,8 @@ import { feedbackKo, speechKo, explainKo } from '../src/feedback-ko.js';
 import { ENGINE_VERSION } from '../src/engine.js';
 import { submitAttempt, isWriter, isTeacher, SCHOOL, SCHOOL_NAME } from './server.js';
 import { createPrep } from './prep.js';
+import { createWord } from './word.js';
+import { PASS_AVG } from '../src/words.js';
 import { PREP_VERSION } from '../src/prewrite.js';
 
 const $ = (id) => document.getElementById(id);
@@ -765,7 +767,7 @@ const gate = (() => {
     update();
   }; });
   $('gNum').oninput = update; $('gTname').oninput = update;
-  const close = () => { $('gate').hidden = true; renderWho(); renderResultEmpty(); flushOutbox(); restoreTab(); if (group === 'prep') prep.choose(prep.item.id); }; // 탭·쓰기 준비 진행은 쓰는 사람마다 따로
+  const close = () => { $('gate').hidden = true; renderWho(); renderResultEmpty(); flushOutbox(); restoreTab(); if (group === 'prep') prep.choose(prep.item.id); if (group === 'word') renderGrid(); }; // 탭·쓰기 준비 진행은 쓰는 사람마다 따로
   $('gGo').onclick = () => {
     const c = code(); if (!c || !isWriter(c)) return;
     writer = c; try { localStorage.setItem(WRITER_KEY, c); } catch {}
@@ -794,13 +796,20 @@ const round3 = (v) => Math.round(v * 1000) / 1000;
 // ---------- 글자 목록 ----------
 function renderGrid() {
   const grid = $('charGrid');
+  if (group === 'word') {
+    word.renderItems(grid);
+    $('progress').textContent = word.progressText(); $('groupName').textContent = '낱말';
+    document.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-selected', t.dataset.group === group));
+    return;
+  }
+  grid.classList.remove('word-grid');
   if (group === 'prep') {
     prep.renderItems(grid);
     $('progress').textContent = prep.progressText(); $('groupName').textContent = '쓰기 준비';
     document.querySelectorAll('.tab').forEach((t) => t.setAttribute('aria-selected', t.dataset.group === group));
     return;
   }
-  grid.classList.remove('prep-grid');
+  grid.classList.remove('prep-grid', 'word-grid');
   grid.replaceChildren();
   for (const ch of chars) {
     const b = document.createElement('button');
@@ -882,22 +891,68 @@ function prepDing() {
 }
 // 활동지는 종이 줄 너비를 쓰되 너무 크지 않게(가로 760px까지)
 const prepWidth = () => Math.min(document.querySelector('.paper-col').clientWidth || 2 * padSize + PAD_GAP, 760);
-function setMode(isPrep) {
+// 화면 갈래: null(낱자·가나다 쓰기 칸), 'prep'(쓰기 준비 활동지), 'word'(낱말 두 칸)
+function setMode(mode) {
+  const isPrep = mode === 'prep', isWord = mode === 'word';
   document.body.classList.toggle('prep-mode', isPrep);
-  $('prepWrap').hidden = !isPrep;
+  document.body.classList.toggle('word-mode', isWord);
+  $('prepWrap').hidden = !isPrep; $('wordWrap').hidden = !isWord;
   $('doneBtn').textContent = isPrep ? '다 그렸어요' : '다 썼어요';
   $('animBtn').textContent = isPrep ? '▶ 그리는 법' : '▶ 획순 보기';
-  if (isPrep) { cancelAuto(); cancelAdvance(); $('result').replaceChildren(); toast(''); prep.fit(prepWidth()); prep.renderSteps(); prep.reset(); }
+  if (mode) { cancelAuto(); cancelAdvance(); $('result').replaceChildren(); toast(''); }
+  if (isPrep) { prep.fit(prepWidth()); prep.renderSteps(); prep.reset(); }
+  if (isWord) { word.fit(padSize); word.renderHead(); word.clear(); }
+}
+const SHEETS = ['prep', 'word'];
+
+// ---------- 낱말 쓰기(받침 없는 두 글자) ----------
+const word = createWord({
+  writer: () => writer,
+  penOnly: () => $('penOnly').checked,
+  autoNext: () => $('autoNext').checked,
+  guideOn: () => $('guideOn').checked,
+  device: () => $('device').value,
+  motor: () => $('motorOn').checked,
+  toast: (m) => toast(m),
+  say: (t) => voice.say(t),
+  voiceStop: () => voice.stop(),
+  scratch: { start: () => scratch.start(), speed: (v) => scratch.speed(v), stop: () => scratch.stop() },
+  clearNote: () => $('result').replaceChildren(),
+  refreshGrid: () => { if (group === 'word') renderGrid(); },
+  showResult: (res) => showWordResult(res),
+  // 서버에는 글자 하나씩(한글 글씨와 같은 형식)
+  send: ({ char, strokes: st, result }) => send({ char, strokes: st, device: $('device').value, result, motor: $('motorOn').checked }),
+});
+function showWordResult(res) {
+  const el = $('result'); el.replaceChildren();
+  const close = document.createElement('button'); close.type = 'button'; close.className = 'note-close';
+  close.textContent = '✕'; close.setAttribute('aria-label', '결과 닫기'); close.onclick = () => el.replaceChildren();
+  const head = document.createElement('div'); head.className = 'score';
+  const g = res.avg >= 90 ? 'S' : res.avg >= 80 ? 'A' : res.avg >= 70 ? 'B' : res.avg >= 60 ? 'C' : 'F';
+  head.innerHTML = `<b>${Math.round(res.avg)}</b><small>점</small> <span class="grade" style="background:var(${gradeColor(g)})">${res.pass ? '통과' : g}</span>`;
+  const parts = document.createElement('div'); parts.className = 'word-parts';
+  parts.textContent = res.chars.map((ch, k) => `${ch} ${res.results[k].score}`).join(' · ') + ` → 평균 ${res.avg}점`;
+  // 학생에게는 더 낮은 글자의 한마디 하나만
+  const low = res.results.reduce((a, r, k) => (r.score < res.results[a].score ? k : a), 0);
+  const line = res.pass ? `통과! ${res.word}를 잘 썼어요.` : `'${res.chars[low]}' 글자: ${speechKo(res.results[low]) || feedbackKo(res.results[low])[0]}`;
+  const msg = document.createElement('div'); msg.className = 'say';
+  const txt = document.createElement('span'); txt.textContent = line; msg.append(txt);
+  if (voice.available()) { const again = document.createElement('button'); again.type = 'button'; again.textContent = '🔊 다시 듣기'; again.onclick = () => voice.say(line); msg.append(again); }
+  el.append(close, head, parts, msg);
+  if (!res.pass) { const need = document.createElement('div'); need.className = 'word-rule'; need.textContent = `${PASS_AVG}점이 되면 통과예요.`; el.append(need); }
+  placeNote();
+  if ($('voiceOn').checked) voice.say(line);
+  if (res.pass) heart(1);
 }
 
 // 탭 바꾸기. 마지막에 본 탭은 쓰는 사람(작성자 코드)마다 이 기기에 기억해, 다음에 열면 그 탭으로 시작한다
-const TABS = ['prep', 'consonant', 'vowel', 'syllable'];
+const TABS = ['prep', 'consonant', 'vowel', 'syllable', 'word'];
 const tabKey = () => `hw-tab:${writer || 'guest'}`;
 function openTab(g, remember = true) {
   if (!TABS.includes(g)) g = 'consonant';
   if (remember) { try { localStorage.setItem(tabKey(), g); } catch {} }
-  if (g === 'prep') { if (group !== 'prep') { group = 'prep'; setMode(true); } renderGrid(); return; }
-  if (group === 'prep') setMode(false);
+  if (SHEETS.includes(g)) { if (group !== g) { group = g; setMode(g); } renderGrid(); return; }
+  if (SHEETS.includes(group)) setMode(null);
   group = g; chars = listChars(group); select(chars[0]);
 }
 function restoreTab() {
@@ -916,9 +971,10 @@ function select(ch) {
 
 function toast(msg) { $('toast').textContent = msg; }
 
-$('animBtn').onclick = () => (group === 'prep' ? prep.demo() : animate());
-$('clearBtn').onclick = () => { if (group === 'prep') { toast(''); prep.clear(); return; } cancelAuto(); cancelAdvance(); leaveViewing(); strokes = []; toast(''); redraw(); };
-$('doneBtn').onclick = () => (group === 'prep' ? prep.done() : score());
+$('animBtn').onclick = () => (group === 'prep' ? prep.demo() : group === 'word' ? word.demo() : animate());
+$('clearBtn').onclick = () => { if (group === 'prep') { toast(''); prep.clear(); return; } if (group === 'word') { toast(''); word.clear(); return; } cancelAuto(); cancelAdvance(); leaveViewing(); strokes = []; toast(''); redraw(); };
+$('doneBtn').onclick = () => (group === 'prep' ? prep.done() : group === 'word' ? word.done() : score());
+$('guideOn').addEventListener('change', () => word.draw());
 for (const id of ['prepChar', 'prepLane', 'prepDash']) $(id).addEventListener('change', () => { prep.draw(); prep.renderSteps(); });
 $('guideOn').onchange = redraw;
 // 펜슬만 받기·입력 기기는 이 기기(브라우저)에 기억해 둔다
@@ -968,6 +1024,7 @@ function setPadSize(px, save = true) {
   fitModel();
   placeNote();
   if (group === 'prep') prep.fit(prepWidth());
+  if (group === 'word') word.fit(padSize);
   if (save) { try { localStorage.setItem(PAD_KEY, (padSize / PX_PER_CM).toFixed(2)); } catch {} }
 }
 let padDrag = null;

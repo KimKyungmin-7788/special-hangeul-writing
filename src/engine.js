@@ -163,9 +163,45 @@ for (const c of SYLLABLE_ROW) {
   };
 }
 
-/** @param {'consonant'|'vowel'|'syllable'} [group] 생략하면 전체 */
+// ---------- 받침 없는 글자 전체(자음 14 × 모음 21): 낱말 쓰기용 ----------
+// 가~하(자음+ㅏ)는 위에서 교재를 재서 만들었고, 나머지 모음은 모음 꼴에 따라 자리를 나눠 만든다(2026-12-10, 교사 검수 전).
+//  세로 모음(ㅏㅑㅓㅕㅣ): 자음 왼쪽, 모음 오른쪽 / ㅐㅒㅔㅖ: 자음을 조금 좁게
+//  가로 모음(ㅗㅛㅜㅠㅡ): 자음 위, 모음 아래 / 섞인 모음(ㅘㅙㅚㅝㅞㅟㅢ): 자음 왼쪽 위, 모음이 아래와 오른쪽을 감쌈
+// 이 글자들은 group 'syllable-all'(연습 탭의 '가나다'와 listChars() 전체 목록에는 나오지 않음)
+const JUNG = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ';
+const VOWEL_KIND = { 'ㅏ': 'v', 'ㅑ': 'v', 'ㅓ': 'v', 'ㅕ': 'v', 'ㅣ': 'v', 'ㅐ': 'vv', 'ㅒ': 'vv', 'ㅔ': 'vv', 'ㅖ': 'vv',
+  'ㅗ': 'h', 'ㅛ': 'h', 'ㅜ': 'h', 'ㅠ': 'h', 'ㅡ': 'h', 'ㅘ': 'm', 'ㅙ': 'm', 'ㅚ': 'm', 'ㅝ': 'm', 'ㅞ': 'm', 'ㅟ': 'm', 'ㅢ': 'm' };
+const SYL_BOX = {
+  v: { vowel: { 'ㅓ': [0.56, 0.2, 0.85, 0.85], 'ㅕ': [0.56, 0.2, 0.85, 0.85], 'ㅣ': [0.72, 0.2, 0.72, 0.85], _: [0.66, 0.2, 0.86, 0.85] }, consX1: { 'ㅓ': 0.5, 'ㅕ': 0.5, _: 0.6 } },
+  vv: { vowel: { _: [0.55, 0.2, 0.88, 0.85] }, consX1: { _: 0.47 } },
+  h: { cons: [0.3, 0.15, 0.7, 0.48], vowel: { 'ㅗ': [0.14, 0.5, 0.86, 0.72], 'ㅛ': [0.14, 0.5, 0.86, 0.72], 'ㅡ': [0.14, 0.64, 0.86, 0.64], _: [0.14, 0.55, 0.86, 0.86] } },
+  m: { cons: [0.2, 0.15, 0.5, 0.45], vowel: { _: [0.12, 0.16, 0.88, 0.88] } },
+};
+const pick = (o, k) => o[k] || o._;
+for (const c of SYLLABLE_ROW) for (const vw of JUNG) {
+  const ch = String.fromCharCode(0xAC00 + (CHOSEONG.indexOf(c) * 21 + JUNG.indexOf(vw)) * 28);
+  if (templates[ch]) continue; // 가~하는 위에서 만든 것을 쓴다
+  const cons = templates[c], kind = VOWEL_KIND[vw], B = SYL_BOX[kind];
+  const consBox = boxOf(cons.strokes);
+  let cb;
+  if (kind === 'v' || kind === 'vv') { const L = SYL_LAYOUT[c].cons; cb = [L[0], L[1], Math.min(L[2], pick(B.consX1, vw)), L[3]]; }
+  else cb = B.cons;
+  const to = { x0: cb[0], y0: cb[1], x1: cb[2], y1: cb[3] };
+  let cs = placeStrokes(cons.strokes, to, consBox);
+  // 세로 모음 앞의 ㄱ·ㅋ은 '가'처럼 비스듬히 휜다
+  if ((kind === 'v' || kind === 'vv') && (c === 'ㄱ' || c === 'ㅋ')) {
+    cs[0] = { ...cs[0], points: resample(inBox(cb, SLANT_G)), variants: [] };
+    if (c === 'ㅋ') cs[1] = { ...cs[1], points: resample(inBox(cb, [[0, 0.5], [0.81, 0.5]])), variants: [] };
+  }
+  const vb = pick(B.vowel, vw), vt = templates[vw];
+  const vs = placeStrokes(vt.strokes, { x0: vb[0], y0: vb[1], x1: vb[2], y1: vb[3] }, boxOf(vt.strokes));
+  templates[ch] = { char: ch, name: ch, group: 'syllable-all', parts: [c, vw], strokes: [...cs, ...vs],
+    altForms: cons.altForms.map((f) => [...placeStrokes(f, to, consBox), ...vs]) };
+}
+
+/** @param {'consonant'|'vowel'|'syllable'|'syllable-all'} [group] 생략하면 낱자·가~하 49자(받침 없는 글자 전체는 'syllable-all'로) */
 export function listChars(group) {
-  return Object.keys(templates).filter((ch) => !group || templates[ch].group === group);
+  return Object.keys(templates).filter((ch) => (group ? templates[ch].group === group : templates[ch].group !== 'syllable-all'));
 }
 export function getTemplate(ch) { return templates[ch] || null; }
 
@@ -380,7 +416,10 @@ function evaluateWith(char, tpl, userStrokes, opts) {
   let look = null;
   for (const other of Object.values(templates)) {
     if (other.char === char) continue;
-    if ((other.group === 'syllable') !== (tpl.group === 'syllable')) continue; // 낱자는 낱자끼리, 글자는 글자끼리
+    const isSyl = (t) => t.group === 'syllable' || t.group === 'syllable-all';
+    if (isSyl(other) !== isSyl(tpl)) continue; // 낱자는 낱자끼리, 글자는 글자끼리
+    // 글자는 자음이나 모음이 같은 글자와만 견준다(가↔거·고, 가↔나). 모든 글자와 견주면 느리고 엉뚱한 짝이 생긴다
+    if (isSyl(tpl) && other.parts[0] !== tpl.parts[0] && other.parts[1] !== tpl.parts[1]) continue;
     // 획 수를 맞게 썼으면 획 수가 같은 글자와만 견준다(ㅏ↔ㅓ, ㅐ↔ㅔ처럼 실제로 헷갈리는 짝)
     if ((user.length === nt || result.issues.some((i) => i.code === 'ALT_FORM' || i.code === 'STROKE_SPLIT'))
       && other.strokes.length !== user.length) continue;

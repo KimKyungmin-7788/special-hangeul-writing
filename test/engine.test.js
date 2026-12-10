@@ -434,3 +434,21 @@ test('쓰기 준비: 21종 모양과 별', async () => {
   const circle = ITEMS.find((i) => i.id === '10'), half = parsePath(circle.d)[0].pts.slice(0, 12);
   assert.ok(observe(circle, [half]).stars < 3, '반만 그린 원은 별 3개가 아님');
 });
+
+// 받침 없는 글자 전체(자음 14 × 모음 21)와 두 글자 낱말(src/words.js)
+test('낱말: 받침 없는 글자 294자와 두 글자 낱말 통과 기준', async () => {
+  const { WORDS, PASS_AVG, evaluateWord } = await import('../src/words.js');
+  const all = [...listChars('syllable'), ...listChars('syllable-all')];
+  assert.equal(all.length, 294);
+  assert.equal(listChars().length, 49, '연습 탭 목록은 그대로 49자');
+  for (const ch of all) assert.ok(evaluate(ch, perfect(ch)).score >= 95, `${ch} 바르게 쓰면 95점 이상`);
+  // 모음을 바꿔 쓰면 다른 글자
+  for (const [t, w] of [['가', '거'], ['오', '우'], ['시', '사'], ['과', '고']]) assert.ok(codes(evaluate(t, perfect(w))).includes('WRONG_CHAR'), `${t} 자리에 ${w}`);
+  assert.ok(WORDS.length >= 50);
+  for (const w of WORDS) {
+    const r = evaluateWord(w, [...w].map((ch) => perfect(ch)));
+    assert.ok(r.pass && r.avg >= PASS_AVG, `${w} 바르게 쓰면 통과`);
+  }
+  const half = evaluateWord('나무', [perfect('나'), perfect('무').slice(0, 1)]);
+  assert.ok(!half.pass, '한 글자를 덜 쓰면 통과 아님');
+});
