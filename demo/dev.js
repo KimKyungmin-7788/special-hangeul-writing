@@ -1,12 +1,13 @@
 // 글씨 채점실(개발자 전용): 학생·교사가 보낸 글씨를 쓴 순서·빠르기 그대로 다시 보고, 개발자 점수·문제·메모를 붙인다.
 // 앱 채점(엔진)은 개발자 점수를 저장한 뒤에 보인다(먼저 보면 점수가 끌려가므로). '앱 채점 먼저 보기'로 바꿀 수 있다.
 import { evaluate, getTemplate, explainScore } from '../src/engine.js';
-import { ITEM_BY_ID, STEPS as PREP_STEPS, SHEET_W, parsePath, observe, stepTol } from '../src/prewrite.js';
+import { ITEM_BY_ID, STEPS as PREP_STEPS, SHEET_W, parsePath, observe, stepTol, motion, PREP_LABELS, PREP_GROUPS, PREP_LABEL_BY_CODE, prepAppLabels, ITEMS as PREP_ITEMS, AREAS as PREP_AREAS, everMastered, MASTERY } from '../src/prewrite.js';
 import { itemIcon } from './prep.js';
 import { ISSUE_NAMES_KO, speechKo, speechCase } from '../src/feedback-ko.js';
-import { LABELS, GROUPS as LABEL_GROUPS, EXCLUDE, LABEL_BY_CODE, parseLabel, labelCodes, engineToLabels, primaryLabel, migrateLabels, migrateFeedback } from '../src/labels.js';
+import { LABELS, GROUPS as LABEL_GROUPS, EXCLUDE, EXCLUDE_KINDS, isExcluded, LABEL_BY_CODE, parseLabel, labelCodes, engineToLabels, primaryLabel, migrateLabels, migrateFeedback } from '../src/labels.js';
 import { createLabelPicker } from './label-picker.js';
-import { auth, isDev, listAttempts, listBatches, submitBatch, updateAttempt, deleteAttempt } from './server.js';
+import { auth, isAdmin, listAttempts, listBatches, submitBatch, updateAttempt, deleteAttempt } from './server.js';
+import { tally, renderStatus, fetchAllForStatus } from './dev-status.js';
 import { RUBRIC, RUBRIC_DATE, RUBRIC_SAMPLES, GRADES, PRECEDENTS, rubricFor } from './rubric.js';
 
 const $ = (id) => document.getElementById(id);
@@ -25,10 +26,11 @@ const issueNames = (codes) => (codes && codes.length ? codes.map((c) => ISSUE_NA
 const labelNames = (labels) => {
   if (labels == null) return '표시 안 함';
   if (!labels.length) return '문제 없음';
+  if (isExcluded(labels)) { const t = parseLabel(labels[0]).tag; return `${EXCLUDE.name}${t ? ` · ${EXCLUDE_KINDS.find((k) => k.tag === t)?.name || t}` : ''}`; }
   return labels.map((s) => { const p = parseLabel(s); const n = LABEL_BY_CODE[p.code]?.name || p.code; return p.tag ? null : n + (p.strong ? '(뚜렷)' : ''); }).filter(Boolean).join(', ');
 };
 // 학생에게 할 말(엔진 문제 코드 → 평가 항목으로 보여 줌)
-const SAY = { WRONG_CHAR: '다른 글자처럼 보여요. 시범을 보고 다시 써 봐요.', STROKE_COUNT: '빠진 획(더 그은 획)이 있어요.', WRONG_ORDER: '획순이 달라요. 시범을 보고 따라 써요.',
+const SAY = { WRONG_CHAR: '다른 글자처럼 보여요. 시범을 보고 다시 써 봐요.', STROKE_COUNT: '빠진 획(더 그은 획)이 있어요.', UNFINISHED: '끝까지 써 봐요.', WRONG_ORDER: '획순이 달라요. 시범을 보고 따라 써요.',
   WRONG_DIRECTION: '반대로 그었어요. 시작점에서 시작해요.', STROKE_SPLIT: '끊지 말고 이어서 쓰세요.', STROKES_JOINED: '이어 쓰지 말고, 획을 나눠서 써요.',
   OVERSHOOT: '닿는 곳에서 멈춰요.', GAP: '획이 닿을 때까지 그어요.', SHAPE: '안내선에 맞춰 다시 써 봐요.', SIZE: '알맞은 크기로 써요.', OFF_CENTER: '칸 가운데에 써요.' };
 
@@ -47,33 +49,26 @@ async function token() {
 // 401이면 로그인 화면으로
 async function withAuth(fn) {
   try { return await fn(await token()); } catch (e) {
-    if (e.status === 401 || e.message === 'login') { saveSession(null); showLogin('다시 로그인해 주세요.'); }
+    if (e.status === 401 || e.message === 'login') { saveSession(null); showLogin(); }
     throw e;
   }
 }
 
-function showLogin(msg = '') {
-  $('login').hidden = false; $('app').hidden = true; $('me').hidden = true;
-  $('loginErr').textContent = msg; $('email').focus();
-}
+// 로그인은 /grade 한 곳에서. 로그인 안 했거나 만료되면 그리로 보낸다
+function showLogin() { location.replace('/grade'); }
 async function enter() {
   try {
-    const ok = await withAuth((t) => isDev(t));
-    if (!ok) { saveSession(null); showLogin('개발자로 등록된 계정이 아니에요.'); return; }
+    const ok = await withAuth((t) => isAdmin(t));
+    // 채점 교사는 함께 채점 화면으로(세션을 넘겨 다시 로그인하지 않게)
+    if (!ok) { try { sessionStorage.setItem('hw-grade-session', JSON.stringify(session)); } catch {} saveSession(null); location.replace('/grade'); return; }
   } catch { return; }
-  $('login').hidden = true; $('app').hidden = false; $('me').hidden = false;
+  $('app').hidden = false; $('me').hidden = false;
   $('meEmail').textContent = session.email || '';
   load(); refreshSync();
+  let open = true; try { open = localStorage.getItem(STATUS_KEY) !== '0'; } catch {}
+  setStatus(open);
 }
-$('loginBtn').onclick = async () => {
-  $('loginErr').textContent = '';
-  $('loginBtn').disabled = true;
-  try { saveSession(fromToken(await auth.signIn($('email').value.trim(), $('password').value))); $('password').value = ''; enter(); }
-  catch { $('loginErr').textContent = '이메일이나 비밀번호가 맞지 않아요.'; }
-  finally { $('loginBtn').disabled = false; }
-};
-$('password').onkeydown = (e) => { if (e.key === 'Enter') $('loginBtn').click(); };
-$('logout').onclick = async () => { if (session) await auth.signOut(session.access); saveSession(null); showLogin(); };
+$('logout').onclick = async () => { if (session) await auth.signOut(session.access); saveSession(null); location.href = '/grade'; };
 
 // ---------- 목록 ----------
 const PAGE = 50;
@@ -85,6 +80,10 @@ function query(offset = 0) {
   if ($('fState').value === 'done') q.append('dev_labeled_at', 'not.is.null');
   const w = $('fWriter').value.trim(); if (w) q.append('writer', `like.*${w.replace(/[*,()]/g, '')}*`);
   const ch = $('fCh').value.trim(); if (ch) q.append('ch', `eq.${ch}`);
+  // 앱(엔진) 점수대
+  const BAND_LO = { S: 90, A: 80, B: 70, C: 60, F: 0 }, BAND_HI = { S: null, A: 90, B: 80, C: 70, F: 60 };
+  const b = $('fBand').value;
+  if (b) { q.append('engine_score', `gte.${BAND_LO[b]}`); if (BAND_HI[b] != null) q.append('engine_score', `lt.${BAND_HI[b]}`); }
   return q.toString();
 }
 async function load(more = false) {
@@ -117,9 +116,92 @@ function renderList() {
     list.append(more);
   }
 }
-for (const id of ['fRole', 'fState']) $(id).onchange = () => load();
+for (const id of ['fRole', 'fState', 'fBand']) $(id).onchange = () => load();
+
+// ---------- 현황(글자 × 점수대) ----------
+async function showStatus() {
+  const box = $('status');
+  box.replaceChildren(Object.assign(document.createElement('p'), { className: 'muted', textContent: '현황을 세는 중이에요…' }));
+  try {
+    const rows = await withAuth((t) => fetchAllForStatus((q) => listAttempts(t, q)));
+    renderStatus(box, tally(rows), (ch, band) => {
+      $('fCh').value = ch; $('fBand').value = band; $('fState').value = 'todo'; $('fRole').value = '';
+      load(); $('list').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  } catch { box.replaceChildren(Object.assign(document.createElement('p'), { className: 'err', textContent: '현황을 불러오지 못했어요.' })); }
+}
+// 현황 표는 기본으로 펼쳐 둔다. 접으면 이 기기에 기억
+const STATUS_KEY = 'hw-dev-status';
+function setStatus(open) {
+  $('status').hidden = !open; $('statusBtn').setAttribute('aria-pressed', String(open));
+  $('statusBtn').textContent = open ? '📊 현황 접기' : '📊 현황 펼치기';
+  try { localStorage.setItem(STATUS_KEY, open ? '1' : '0'); } catch {}
+  if (open) showStatus();
+}
+$('statusBtn').onclick = () => setStatus($('status').hidden);
 for (const id of ['fWriter', 'fCh']) $(id).onkeydown = (e) => { if (e.key === 'Enter') load(); };
 $('refresh').onclick = () => load();
+
+// ---------- 쓰기 준비 진행(학생별 활동 × 걸음) ----------
+// 서버 기록으로 센다. 별 3개 = 관찰 코드(engine_issues)가 없음(앱의 별 3개 조건과 같은 기준). 칸을 누르면 그 학생·활동 글씨 목록
+async function fetchPrepRows() {
+  const out = [];
+  for (let off = 0; off < 20000; off += 1000) {
+    const q = new URLSearchParams({ select: 'writer,ch,prep_step,engine_issues,engine_score,created_at', prep_step: 'not.is.null', order: 'created_at.asc', limit: '1000', offset: String(off) });
+    const { rows } = await withAuth((t) => listAttempts(t, q.toString()));
+    out.push(...rows);
+    if (rows.length < 1000) break;
+  }
+  return out;
+}
+let prepRows = null, prepWho = '';
+function renderPrepProg() {
+  const box = $('prepProg');
+  const writers = [...new Set(prepRows.map((r) => r.writer || '이름 없음'))].sort();
+  if (!writers.length) { box.replaceChildren(el('p', { className: 'muted', textContent: '쓰기 준비 기록이 아직 없어요.' })); return; }
+  if (!writers.includes(prepWho)) prepWho = writers[0];
+  const pick = el('select'); pick.setAttribute('aria-label', '학생 고르기');
+  for (const w of writers) pick.append(el('option', { value: w, textContent: w, selected: w === prepWho }));
+  pick.onchange = () => { prepWho = pick.value; renderPrepProg(); };
+  const mine = prepRows.filter((r) => (r.writer || '이름 없음') === prepWho);
+  const by = {}; for (const r of mine) (by[`${r.ch}-${r.prep_step}`] ||= []).push(r);
+  let doneSteps = 0;
+  const table = el('table', { className: 'pp-table' });
+  table.append(el('tr', {}, el('th', { textContent: '활동' }), ...PREP_STEPS.map((s) => el('th', { textContent: `${'①②③④'[s.n - 1]} ${s.short}` }))));
+  for (const a of PREP_AREAS) for (const it of PREP_ITEMS.filter((x) => x.area === a.key)) {
+    const cells = PREP_STEPS.map((s) => {
+      const list = by[`P${it.id}-${s.n}`] || [];
+      if (!list.length) return el('td', { textContent: '' });
+      const ok = list.map((r) => !(r.engine_issues || []).length);
+      const m = everMastered(ok); if (m) doneSteps++;
+      const last = ok.slice(-MASTERY.window).map((v) => (v ? '●' : '○')).join('');
+      const b = el('button', { type: 'button', className: `pp-cell${m ? ' ok' : ''}` }, `${m ? '✓ ' : ''}`, el('span', { className: 'dots', textContent: last }), ` ${list.length}번`);
+      b.title = list.map((r) => `${fmtDate(r.created_at)} · ${!(r.engine_issues || []).length ? '★3' : '★3 아님'} · 참고 ${r.engine_score ?? '—'}점`).join('\n');
+      b.setAttribute('aria-label', `${it.id} ${it.name} ${s.name}: ${list.length}번, 최근 ${ok.slice(-MASTERY.window).filter(Boolean).length}번 성공${m ? ', 숙달' : ''}`);
+      b.onclick = () => { $('fWriter').value = prepWho; $('fCh').value = `P${it.id}`; $('fState').value = ''; $('fBand').value = ''; load(); $('list').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+      return el('td', {}, b);
+    });
+    if (cells.every((c) => !c.firstChild)) continue; // 해 본 적 없는 활동은 줄을 뺀다
+    table.append(el('tr', {}, el('td', { textContent: `${it.id} ${it.name}` }), ...cells));
+  }
+  const lastAt = mine.length ? fmtDate(mine[mine.length - 1].created_at) : '—';
+  box.replaceChildren(
+    el('div', { className: 'pp-head' }, el('h2', { textContent: '🧩 쓰기 준비 진행' }), pick,
+      el('span', { className: 'muted', textContent: `${mine.length}번 그림 · 숙달한 걸음 ${doneSteps}개 · 마지막 ${lastAt}` })),
+    el('p', { className: 'muted', textContent: `● 별 3개 ○ 아님(최근 ${MASTERY.window}번). ✓ = ${MASTERY.window}번 중 ${MASTERY.need}번 별 3개를 넘은 걸음. 칸을 누르면 그 글씨들을 아래 목록에 띄워요.` }),
+    table);
+}
+async function showPrepProg() {
+  const box = $('prepProg');
+  box.replaceChildren(el('p', { className: 'muted', textContent: '쓰기 준비 기록을 모으는 중이에요…' }));
+  try { prepRows = await fetchPrepRows(); renderPrepProg(); }
+  catch { box.replaceChildren(el('p', { className: 'err', textContent: '쓰기 준비 기록을 불러오지 못했어요.' })); }
+}
+$('prepProgBtn').onclick = () => {
+  const open = $('prepProg').hidden;
+  $('prepProg').hidden = !open; $('prepProgBtn').setAttribute('aria-pressed', String(open));
+  if (open) showPrepProg();
+};
 
 const SHOW_KEY = 'hw-dev-showEngine';
 try { $('showEngine').checked = localStorage.getItem(SHOW_KEY) === '1'; } catch {}
@@ -399,17 +481,21 @@ function open(id) {
   }
   // 평가 항목(11개 + 제외, 살짝/뚜렷, ★ 먼저 말할 것). 예전 표시는 새 항목으로 옮겨 보여 준다
   const chips = el('div');
-  const picker = createLabelPicker(chips, { value: migrateLabels(r.dev_issues), star: migrateFeedback(r.dev_feedback), withStar: true, withTags: true,
-    onChange: () => { updateHint(); changed(); } });
+  // 쓰기 준비 글씨는 쓰기 준비 평가 항목(src/prewrite.js)으로 고른다. 한글 항목·★·세부 이유는 쓰지 않는다
+  const picker = prepOf(r)
+    ? createLabelPicker(chips, { value: r.dev_issues ?? null, labels: PREP_LABELS, groups: PREP_GROUPS, onChange: () => { updateHint(); changed(); } })
+    : createLabelPicker(chips, { value: migrateLabels(r.dev_issues), star: migrateFeedback(r.dev_feedback), withStar: true, withTags: true,
+      onChange: () => { updateHint(); changed(); } });
   const note = el('textarea', { placeholder: '기준·이유를 직접 적어요 (예: 획이 떨림, 너무 기울어짐)', maxLength: 500, value: r.dev_note || '' });
   note.setAttribute('aria-label', '메모');
   const msg = el('p', { className: 'muted' }); msg.setAttribute('aria-live', 'polite');
   // 고른 문제 버튼에 맞는 기준 범위를 바로 보여 준다(엔진 점수가 아니라 교사 기준표에서). 범위를 벗어나면 알림
   const hint = el('div', { className: 'hint' }); hint.setAttribute('aria-live', 'polite');
   const updateHint = () => {
+    if (prepOf(r)) return; // 쓰기 준비는 아직 기준표가 없다(채점이 모이면 만든다)
     const { labels, star } = picker.get();
     hint.className = 'hint';
-    if (labels && labels[0] === EXCLUDE.code) { markRubric(null); hint.textContent = '채점 제외: 점수는 넣지 않아도 돼요. 점수 학습에서 빠져요.'; return; }
+    if (isExcluded(labels)) { markRubric(null); hint.textContent = '점수 대상 아님(낙서·잘못 찍힘): 점수는 넣지 않아도 돼요. 점수 학습에서 빠져요.'; return; }
     const rb = rubricFor(labels);
     markRubric(labels);
     if (!rb) { hint.textContent = '보이는 문제를 고르면 기준 범위를 알려 드려요.'; return; }
@@ -450,11 +536,28 @@ function open(id) {
       const pct = (v) => `${Math.round(v * 100)}%`;
       reveal.append(el('div', { className: 'vs-note', textContent: `덮은 비율 ${pct(o.cover)} · 경로 이탈 ${pct(o.stray)} · 연결 ${o.connected ? '됨' : '안 됨'} · ${PREP_STEPS[r.prep_step - 1].name}` }));
       if (r.dev_score != null) { const diff = o.score - r.dev_score; reveal.append(el('div', { className: Math.abs(diff) <= 10 ? 'v-ok' : 'v-warn', textContent: Math.abs(diff) <= 10 ? `✓ 참고 점수와 비슷해요(${Math.abs(diff)}점 차이).` : `! 참고 점수가 ${Math.abs(diff)}점 ${diff > 0 ? '높아요' : '낮아요'}.` })); }
+      // 평가 항목: 내가 고른 것과 앱이 지금 기준으로 짚는 것(끝점·벗어남·덜 그림·닫힘만)
+      const mine = Array.isArray(r.dev_issues) ? r.dev_issues.filter((c) => PREP_LABEL_BY_CODE[c]) : null;
+      const app = prepAppLabels(pItem, o), pname = (cs) => (cs.length ? cs.map((c) => PREP_LABEL_BY_CODE[c].name).join(', ') : '문제 없음');
+      if (mine) {
+        const miss = mine.filter((c) => !app.includes(c) && PREP_LABEL_BY_CODE[c].group === 'form' && c !== 'P_PROPORTION'), extra = app.filter((c) => !mine.includes(c));
+        reveal.append(el('div', { className: !miss.length && !extra.length ? 'v-ok' : 'v-warn', textContent: !miss.length && !extra.length
+          ? `✓ 모양 항목이 같아요(나: ${pname(mine)}).` : `! 나: ${pname(mine)} · 앱: ${pname(app)}` }));
+      }
+      // 과정 관찰값(기록만, 별에는 아직 안 씀): 교사 항목과 견주어 기준을 정할 재료
+      const m = motion(pItem, r.strokes.map((s) => s.map(([x, y, t]) => ({ x, y, t }))), { align: r.prep_step === 4 });
+      if (m) {
+        const f = (v, d = 2) => (v == null ? '—' : v.toFixed(d));
+        reveal.append(el('div', { className: 'vs-note', textContent: `과정(기록만): 걸린 시간 ${m.durationMs == null ? '—' : (m.durationMs / 1000).toFixed(1) + '초'}`
+          + ` · 펜 든 시간 ${m.pauseMs == null ? '—' : (m.pauseMs / 1000).toFixed(1) + '초'} · 더 끊음 ${m.extraLifts}번 · 끝점 거리 ${f(m.endpointErr, 3)}`
+          + ` · 모서리 거리 ${f(m.cornerErr, 3)} · 흔들림 ${f(m.jitter, 3)} · 벗어난 거리 평균 ${f(m.devMean, 3)}/최대 ${f(m.devMax, 3)}`
+          + ` · 속도 ${f(m.speed)} (고르기 ${f(m.speedCV)})` }));
+      }
       return;
     }
     const now = evaluate(r.ch, r.strokes.map((s) => s.map(([x, y]) => ({ x, y }))), { device: r.device, motorSupport: !!r.motor_support });
     const mine = migrateLabels(r.dev_issues);
-    const excluded = mine?.[0] === EXCLUDE.code;
+    const excluded = isExcluded(mine);
     const appLabels = engineToLabels(now.issues);
     const names = (codes) => (codes.length ? codes.map((c) => LABEL_BY_CODE[c]?.name || c).join(', ') : '문제 없음');
     const col = (title, score, sub) => el('div', { className: 'vs-col' },
@@ -508,10 +611,10 @@ function open(id) {
   // 저장: 입력을 바꾸면 1초 뒤 자동 저장(앱 채점은 아직 안 보임). '저장하고 앱 채점과 비교'나 다음 글씨로 넘어가면 바로 저장
   // 다시 고치면 batch_id를 비워 '반영 안 됨'으로 돌린다(다음 제출에 들어감)
   const validScore = () => { const v = Number(scoreIn.value); return scoreIn.value !== '' && Number.isInteger(v) && v >= 0 && v <= 100 ? v : null; };
-  const isExcluded = () => (picker.get().labels || [])[0] === EXCLUDE.code;
+  const pickedExcluded = () => isExcluded(picker.get().labels);
   const buildPatch = (v) => {
     const { labels, star } = picker.get();
-    const ex = isExcluded();
+    const ex = pickedExcluded();
     return { dev_score: ex ? null : v, dev_grade: ex || v == null ? null : gradeOfScore(v), dev_exact: ex ? null : exact,
       dev_issues: labels, dev_note: note.value.trim() || null,
       dev_feedback: star, dev_feedback_text: null,
@@ -521,20 +624,20 @@ function open(id) {
   const persist = async () => {
     clearTimeout(timer); timer = null;
     const v = validScore();
-    if (!dirty || (v == null && !isExcluded())) return v != null || isExcluded();
+    if (!dirty || (v == null && !pickedExcluded())) return v != null || pickedExcluded();
     dirty = false;
     saving = withAuth((t) => updateAttempt(t, r.id, buildPatch(v)))
       .then(([upd]) => { Object.assign(r, upd || {}); auto.textContent = `자동 저장됨 · ${fmtDate(new Date().toISOString()).split(' ').pop()}`; renderList(); refreshSync(); return true; })
       .catch(() => { dirty = true; auto.textContent = ''; msg.textContent = '저장하지 못했어요. 인터넷을 확인해 주세요.'; return false; });
     return saving;
   };
-  const changed = () => { dirty = true; auto.textContent = validScore() == null && !isExcluded() ? '' : '저장 중…'; clearTimeout(timer); timer = setTimeout(persist, 1000); };
+  const changed = () => { dirty = true; auto.textContent = validScore() == null && !pickedExcluded() ? '' : '저장 중…'; clearTimeout(timer); timer = setTimeout(persist, 1000); };
   flushSave = persist;
   const auto = el('span', { className: 'autosaved' }); auto.setAttribute('aria-live', 'polite');
   saveBtn.textContent = '저장하고 앱 채점과 비교';
   saveBtn.after(auto);
   saveBtn.onclick = async () => {
-    if (validScore() == null && !isExcluded()) { msg.textContent = '0부터 100 사이 정수로 넣어 주세요.'; scoreIn.focus(); return; }
+    if (validScore() == null && !pickedExcluded()) { msg.textContent = '0부터 100 사이 정수로 넣어 주세요.'; scoreIn.focus(); return; }
     dirty = true; saveBtn.disabled = true;
     const ok = await persist(); saveBtn.disabled = false;
     if (ok) { msg.textContent = ''; showReveal(); nextBtn.focus(); }
@@ -570,7 +673,7 @@ function open(id) {
 
   d.append(el('div', { className: 'detail' }, left, form));
   player.data = { ch: r.ch, prep: prepOf(r), tl: timeline(r.strokes, true) };
-  if (prepOf(r)) { chips.hidden = true; hint.hidden = true; form.querySelector('h3:nth-of-type(2)')?.setAttribute('hidden', ''); } // 평가 항목은 한글용
+  if (prepOf(r)) hint.hidden = true; // 쓰기 준비는 기준표가 아직 없어 범위 안내를 숨긴다(평가 항목은 쓰기 준비용으로 고른다)
   player.t = 0;
   requestAnimationFrame(() => { drawReplay(); play(); });
   if (r.dev_score == null) scoreIn.focus({ preventScroll: true });

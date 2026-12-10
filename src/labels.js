@@ -8,10 +8,12 @@
 //   []                 문제 없음, null 표시 안 함
 // 학생에게 먼저 말할 항목(★)은 따로 dev_feedback에 항목 코드로 둔다. 없으면 우선순위로 정한다.
 
-// 4갈래 11개 + 채점 제외. 순서가 곧 피드백 우선순위(위일수록 먼저 말함)
+// 4갈래 12개 + 점수 대상 아님. 순서가 곧 피드백 우선순위(위일수록 먼저 말함)
 export const LABELS = [
   { code: 'WRONG_CHAR', name: '다른 글자', group: 'know', def: '다른 글자로 읽힌다', engine: ['WRONG_CHAR'] },
   { code: 'STROKE_COUNT', name: '획 수', group: 'know', def: '획이 빠지거나 더 있다(덧그림, 다른 꼴 포함)', engine: ['MISSING_STROKE', 'EXTRA_STROKE', 'ALT_FORM'] },
+  // 쓰다가 멈춤(몰라서 빠뜨린 '획 수'와 다름). 점수는 매기되 2단계 점수 보정 학습에서는 뺀다(noTrain)
+  { code: 'UNFINISHED', name: '미완성', group: 'know', def: '쓰다가 멈춰 글자를 끝내지 않았다(뒤쪽 획이 없음)', engine: [], noTrain: true },
   { code: 'WRONG_ORDER', name: '획순', group: 'know', def: '그은 차례가 다르다', engine: ['WRONG_ORDER'] },
   { code: 'WRONG_DIRECTION', name: '방향', group: 'know', def: '반대쪽 끝에서 시작했다(시작점이 다른 것 포함)', engine: ['WRONG_DIRECTION'] },
   { code: 'STROKE_SPLIT', name: '끊어 씀', group: 'stroke', def: '한 획을 펜을 떼었다가 이어 썼다', engine: ['STROKE_SPLIT'] },
@@ -22,8 +24,18 @@ export const LABELS = [
   { code: 'SIZE', name: '크기', group: 'place', def: '너무 작거나 크다(칸 밖으로 나간 것 포함)', engine: ['TOO_SMALL', 'TOO_BIG'], severity: true },
   { code: 'OFF_CENTER', name: '치우침', group: 'place', def: '칸 한쪽으로 몰렸다', engine: ['OFF_CENTER'] },
 ];
-// 채점 제외: 낙서·장난·실수로 찍힘. 점수 학습에서 뺀다(다른 항목과 함께 고르지 않음)
-export const EXCLUDE = { code: 'EXCLUDE', name: '채점 제외', def: '낙서·장난·실수로 찍혀 평가할 수 없다' };
+// 점수 대상 아님: 점수를 매길 글씨가 아니다. 점수 학습에서 뺀다(다른 항목과 함께 고르지 않음).
+// 까닭은 태그로: 'EXCLUDE.SCRIBBLE' 낙서(장난으로 그음) · 'EXCLUDE.MISTOUCH' 잘못 찍힘(실수·화면 오류·다른 글자를 씀).
+// 태그 없는 'EXCLUDE'는 예전 표시(까닭을 안 나눴을 때). 알아보기 어렵게 뭉개진 글씨는 여기가 아니라 등급을 매긴다(대개 F).
+export const EXCLUDE = { code: 'EXCLUDE', name: '점수 대상 아님', def: '낙서이거나 잘못 찍혀 점수를 매길 글씨가 아니다' };
+export const EXCLUDE_KINDS = [
+  { tag: 'SCRIBBLE', name: '낙서', def: '글자를 쓰려 하지 않고 장난으로 그었다' },
+  { tag: 'MISTOUCH', name: '잘못 찍힘', def: '실수로 찍힘, 화면 오류, 다른 글자를 씀' },
+];
+// 표시가 '점수 대상 아님'인가(까닭 태그가 붙어도)
+export const isExcluded = (labels) => !!labels?.length && parseLabel(String(labels[0])).code === EXCLUDE.code;
+// 2단계 점수 보정 학습에서 뺄 표시인가(점수 대상 아님 + 미완성처럼 noTrain인 항목)
+export const isNoTrain = (labels) => isExcluded(labels) || (labels || []).some((s) => LABEL_BY_CODE[parseLabel(String(s)).code]?.noTrain);
 
 export const GROUPS = [
   { key: 'know', name: '글자를 아는가', note: '배워야 할 오류' },

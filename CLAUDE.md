@@ -16,6 +16,9 @@
 - 배포: `main`에 올리면 Vercel이 https://hangeul-one.vercel.app 에 자동 배포한다. 작업 브랜치에도 함께 올린다.
 - 서버: Supabase `kyungmin-main-seoul`(id `pbpkoumwdjjciayxpbti`)의 `hw_` 테이블만 쓴다. 다른 앱 테이블(`vs_`, `ws_`, `coffee_` 등)은 건드리지 않는다. 스키마 변경은 사용자 확인 후.
 - 학생 개인정보: 실명 입력 금지(작성자 코드는 `초-3-01` 형식). 서버 저장·외부 전송을 늘리면 `privacy.html`과 `vercel.json`의 CSP를 같이 고친다.
+- 함께 채점(`/grade`): 1세트 20개, 하루 기본 3세트(교사가 추가 가능). 쓰기 준비는 '쓰기 준비' 전환으로 따로 센다. 표본 5개를 채운 글자는 '충분'으로 표시하고 모자란 글자가 다 떨어질 때까지 내지 않는다. 채점 교사(`hw_developers.role = 'rater'`, 김경민·박진영)는 이름으로 로그인. 매긴 것은 `hw_ratings`(교사마다 한 줄)에 저장되고, 혼자 맡은 글씨·등급이 같은 함께 채점 글씨·합의한 글씨만 `hw_attempts.dev_*`로 들어가 반영 절차는 그대로. 글씨 삭제는 `admin`만.
 - 채점실 제출분 반영: 매일 21:51(한국) 예약 작업이 이 세션을 깨우면 `tools/APPLY.md` 절차대로 한다. 채점 규칙(`src/engine.js`)은 자동으로 바꾸지 않고 `docs/engine-report.md`에 제안만 한다.
 - 2단계(점수 보정 학습) 신호: 반영 때 `tools/readiness.mjs` 조건을 모두 넘으면 한 번만 알린다. 학습모델은 운영자 승인 뒤에 만든다.
+- 쓰기 준비(`src/prewrite.js`) 판정·평가 항목을 고칠 때는 `docs/prewrite.md`를 읽는다.
+- 채점 결과(한글 엔진·쓰기 준비 별)를 바꾸면 `docs/versions.md` 규칙대로 버전·날짜를 올린다(작게 끝자리, 크게 앞자리).
 - 확인: `npm test`

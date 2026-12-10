@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>함께 채점</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="48x48">
+<meta name="theme-color" content="#3b5bdb">
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #fff; --ink: #1d2433; --muted: #6b7280; --line: #e3e1da;
+    --accent: #3b5bdb; --good: #2f9e44; --warn: #e8590c; --bad: #c92a2a; --guide: rgba(59, 91, 219, 0.13); --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: system-ui, -apple-system, "Apple SD Gothic Neo", sans-serif; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; max-width: 1100px; margin: 0 auto; padding: 14px 16px 0; }
+  header h1 { font-size: 18px; margin: 0; }
+  header .sp { flex: 1; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+  .btn { font: inherit; font-size: 14px; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 10px; padding: 8px 12px; min-height: 42px; cursor: pointer; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .btn:focus-visible, input:focus-visible, textarea:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+  input, textarea { font: inherit; font-size: 15px; border: 1px solid var(--line); border-radius: 10px; padding: 9px 11px; min-height: 42px; background: #fff; color: var(--ink); width: 100%; }
+  main { max-width: 1100px; margin: 0 auto; padding: 12px 16px 40px; }
+  .login { max-width: 360px; margin: 50px auto; display: grid; gap: 10px; }
+  .login h2 { margin: 0; font-size: 18px; }
+  .err { color: var(--bad); font-size: 13px; min-height: 18px; margin: 0; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+  .tab { flex: 1; font: inherit; font-size: 15px; font-weight: 700; border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 10px; padding: 10px; cursor: pointer; }
+  .tab[aria-selected="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; margin-bottom: 12px; font-size: 14px; }
+  .bar b { font-size: 18px; font-variant-numeric: tabular-nums; }
+  .bar .sp { flex: 1; }
+  progress { width: 160px; height: 8px; accent-color: var(--good); }
+  .work { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 820px) { .work { grid-template-columns: minmax(0, 1fr); } }
+  .head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+  .head .ch { font-size: 34px; font-weight: 800; }
+  .why { font-size: 12px; background: #eef2ff; color: #2b44b0; border-radius: 6px; padding: 2px 8px; }
+  .why.common { background: #fff4e6; color: #a8470a; }
+  canvas.big { width: 100%; aspect-ratio: 1; display: block; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); }
+  .ctrls { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; font-size: 13px; }
+  .ctrls label { display: inline-flex; gap: 4px; align-items: center; }
+  .ctrls input { width: 18px; height: 18px; min-height: 0; }
+  h3 { font-size: 13px; color: var(--muted); margin: 14px 0 6px; font-weight: 700; }
+  h3:first-child { margin-top: 0; }
+  .grades { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .chips.off { opacity: .35; }
+  .xkinds { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-top: 8px; }
+  .xrow { display: flex; gap: 6px; flex-wrap: wrap; }
+  .xrow .g { grid-template-columns: auto; padding: 6px 12px; text-align: left; justify-items: start; }
+  .xrow .g b { font-size: 14px; }
+  .g { font: inherit; border: 2px solid var(--line); background: #fff; color: var(--ink); border-radius: 12px; padding: 8px 4px; cursor: pointer; display: grid; gap: 2px; justify-items: center; }
+  .g b { font-size: 22px; }
+  .g small { font-size: 11px; color: var(--muted); }
+  .g[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .g[aria-pressed="true"] small { color: #d0d4dc; }
+  .g.x { font-size: 13px; padding: 8px 10px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font: inherit; font-size: 13px; min-height: 36px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--ink); cursor: pointer; }
+  .chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .strong { display: inline-flex; gap: 6px; align-items: center; margin-top: 6px; font-size: 13px; }
+  .strong input { width: 18px; height: 18px; min-height: 0; }
+  details.more { margin-top: 10px; font-size: 13px; }
+  details.more summary { cursor: pointer; color: var(--muted); }
+  details.more .row { display: grid; grid-template-columns: 110px 1fr; gap: 8px; align-items: center; margin-top: 8px; }
+  .foot { display: flex; gap: 8px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+  .foot .sp { flex: 1; }
+  .toast { min-height: 20px; font-size: 13px; color: var(--good); margin-top: 8px; }
+  .modes { display: inline-flex; gap: 4px; }
+  .modes .btn[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
+  .anchors { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .anchor { display: grid; gap: 2px; justify-items: center; font-size: 12px; color: var(--muted); }
+  .anchor canvas { width: 100%; aspect-ratio: 1; background: #fff; border: 1px solid var(--line); border-radius: 8px; }
+  .anchor b { color: var(--ink); }
+  .guidebox { font-size: 13px; line-height: 1.55; }
+  .guidebox table { border-collapse: collapse; width: 100%; font-size: 12px; }
+  .guidebox td { border-top: 1px solid var(--line); padding: 4px 6px; vertical-align: top; }
+  .guidebox td:last-child { white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+  .empty { text-align: center; padding: 30px 10px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 2px; background: #fff; }
+  .stat small { font-size: 12px; color: var(--muted); }
+  .stat b { font-size: 22px; }
+  .card { display: grid; grid-template-columns: 120px 1fr; gap: 12px; align-items: start; margin-bottom: 10px; }
+  .card canvas { width: 120px; aspect-ratio: 1; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+  .who { display: grid; gap: 4px; font-size: 14px; margin: 6px 0 8px; }
+  .who b { display: inline-block; min-width: 60px; }
+  .pick { display: flex; flex-wrap: wrap; gap: 4px; }
+  .pick button { font: inherit; font-weight: 800; min-width: 40px; min-height: 38px; border: 1px solid var(--line); border-radius: 8px; background: #fff; cursor: pointer; }
+  .pick button:hover { border-color: var(--accent); }
+  .anchor .agreed { font-size: 11px; color: #fff; background: var(--good); border-radius: 5px; padding: 0 5px; }
+  table.mx { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  table.mx th, table.mx td { border: 1px solid var(--line); padding: 6px 10px; text-align: center; min-width: 44px; }
+  table.mx th { background: #f8f8f6; font-size: 12px; }
+  table.mx td.eq { background: #ebfbee; color: var(--good); font-weight: 800; }
+  table.mx td.ne { background: #fff4e6; color: var(--warn); font-weight: 800; }
+  table.mx td.z { color: #c3c7cf; }
+  .bars { display: grid; gap: 6px; }
+  .bar1 { display: grid; grid-template-columns: 110px 1fr 110px; gap: 8px; align-items: center; font-size: 13px; }
+  .bar1 .track { height: 10px; background: #f0efea; border-radius: 5px; overflow: hidden; }
+  .bar1 .fill { display: block; height: 100%; }
+  .bar1 .fill.good { background: var(--good); } .bar1 .fill.mid { background: #f59f00; } .bar1 .fill.low { background: var(--warn); }
+  .bar1 .num { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+</style>
+</head>
+<body>
+<header>
+  <h1>함께 채점</h1>
+  <span class="muted" id="who"></span>
+  <span class="sp"></span>
+  <button class="btn" id="sendBtn" type="button" hidden></button>
+  <button class="btn" id="logout" type="button" hidden>나가기</button>
+</header>
+
+<section class="panel login" id="login" hidden>
+  <h2>로그인</h2>
+  <p class="muted">선생님은 이름, 운영자는 이메일로 들어와요. 운영자는 글씨 채점실로 이동해요.</p>
+  <input id="name" autocomplete="username" placeholder="이름 또는 이메일" aria-label="이름 또는 이메일">
+  <input id="password" type="password" autocomplete="current-password" placeholder="비밀번호" aria-label="비밀번호">
+  <button class="btn primary" id="loginBtn" type="button">들어가기</button>
+  <p class="err" id="loginErr" aria-live="polite"></p>
+</section>
+
+<main id="app" hidden>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" data-tab="rate" aria-selected="true">채점하기</button>
+    <button class="tab" role="tab" data-tab="compare" aria-selected="false">서로 비교</button>
+  </div>
+
+  <section id="rateView">
+    <div class="panel bar" aria-live="polite">
+      <span class="modes" id="modes" role="group" aria-label="채점할 글씨 종류"><button class="btn" type="button" data-mode="hangul" aria-pressed="true">한글 글씨</button><button class="btn" type="button" data-mode="prep" aria-pressed="false">쓰기 준비</button></span>
+      <span><b id="setNo">1</b>세트째 <span class="muted">/ 오늘 <span id="setMax">3</span>세트</span></span>
+      <span>이 세트 <b id="inSet">0</b> / <span id="setSize">20</span></span>
+      <progress id="setBar" max="20" value="0"></progress>
+      <span class="muted">오늘 <span id="today">0</span>개 채점</span>
+      <span class="sp"></span>
+      <span class="muted" id="goal"></span>
+      <button class="btn" id="addSet" type="button" title="오늘 세트를 하나 더 받아요">＋ 세트 추가</button>
+    </div>
+    <div class="work" id="work">
+      <div class="panel">
+        <div class="head"><span class="ch" id="ch"></span><span class="why" id="why"></span><span class="muted" id="meta"></span></div>
+        <canvas class="big" id="cv" aria-label="학생이 쓴 글씨"></canvas>
+        <div class="ctrls">
+          <button class="btn" id="replay" type="button">▶ 다시 보기</button>
+          <label><input type="checkbox" id="guide" checked> 안내선</label>
+          <span class="muted" id="numHint">주황 숫자 = 학생이 그은 차례, 파란 숫자 = 바른 차례</span>
+        </div>
+        <h3 style="margin-top:14px" id="anchorsTitle">같은 글자 기준 글씨(이미 채점된 것)</h3>
+        <div class="anchors" id="anchors"></div>
+      </div>
+      <div class="panel">
+        <h3>① 등급 <span class="muted">(키보드 1~5)</span></h3>
+        <div class="grades" id="grades"></div>
+        <div class="xkinds"><span class="muted">점수 대상 아님:</span><span id="xkinds" class="xrow"></span></div>
+        <p class="muted" style="margin:4px 0 0;font-size:12px">알아보기 어렵게 뭉개졌어도 쓰려고 한 글씨는 등급을 매겨요(대개 F).</p>
+        <h3>② 가장 큰 문제 하나</h3>
+        <div class="chips" id="issues"></div>
+        <label class="strong" id="strongBox" hidden><input type="checkbox" id="strong"> 뚜렷함(살짝이 아님)</label>
+        <details class="more" id="memoBox">
+          <summary>점수·메모 (선택)</summary>
+          <div class="row"><span>점수로 매기기</span><input id="score" type="number" min="0" max="100" inputmode="numeric" placeholder="비우면 등급 대표 점수"></div>
+          <div class="row"><span>메모</span><textarea id="note" rows="2" maxlength="300" placeholder="다른 선생님과 맞출 때 도움이 될 말"></textarea></div>
+        </details>
+        <div class="foot">
+          <button class="btn" id="skip" type="button">건너뛰기</button>
+          <span class="sp"></span>
+          <button class="btn primary" id="save" type="button" disabled>저장하고 다음 (Enter)</button>
+        </div>
+        <div class="toast" id="toast" aria-live="polite"></div>
+        <details class="more guidebox" id="guideBox">
+          <summary>등급을 어떻게 매기나요?</summary>
+          <p>맨 먼저 걸리는 문제 하나가 점수 범위를 정하고, 그 안에서 모양으로 더 깎아요. 앱 점수는 저장한 뒤에 보여 줘요(먼저 보면 끌려가므로).</p>
+          <table id="rubricTable"></table>
+        </details>
+      </div>
+    </div>
+    <div class="panel empty" id="done" hidden>
+      <p><b id="doneTitle">세트를 마쳤어요!</b></p>
+      <p class="muted" id="doneSub"></p>
+      <button class="btn primary" id="nextSetBtn" type="button">다음 세트 시작</button>
+      <button class="btn" id="moreBtn" type="button">＋ 세트 추가하기</button>
+    </div>
+  </section>
+
+  <section id="compareView" hidden>
+    <div class="stats" id="stats"></div>
+    <div id="detail"></div>
+    <div class="panel" style="margin-bottom:12px">
+      <h3>의견 맞추기 <span class="muted">— 등급이 다른 '함께 채점' 글씨. 둘이 이야기한 뒤 최종 등급을 눌러요</span></h3>
+      <div id="disputes"></div>
+    </div>
+    <p class="muted">'함께 채점' 글씨는 모두가 따로 매겨요. 다른 선생님 등급은 내가 먼저 매긴 뒤에만 보여요. 등급이 같으면 바로 엔진 표본이 돼요.</p>
+  </section>
+</main>
+
+<script type="module" src="/demo/grade.js"></script>
+</body>
+</html>

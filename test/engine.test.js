@@ -14,7 +14,19 @@ test('자음 14자, 모음 21자가 모두 있다', () => {
   assert.equal(listChars('consonant').length, 14);
   assert.equal(listChars('vowel').length, 21);
   assert.equal(listChars('syllable').join(''), '가나다라마바사아자차카타파하');
-  assert.equal(listChars().length, 49);
+  assert.equal(listChars('syllableH').join(''), '고노도로모보소오조초코토포호구누두루무부수우주추쿠투푸후그느드르므브스으즈츠크트프흐');
+  assert.equal(listChars().length, 91);
+});
+
+test('고·구·그 꼴: 모음 획순(ㅗ는 꼭지 먼저, ㅜ는 가로 먼저)과 서로 헷갈린 글자', () => {
+  const last = (ch) => getTemplate(ch).strokes.slice(-2).map((s) => s.type).join('');
+  assert.equal(last('고'), '세로가로');
+  assert.equal(last('구'), '가로세로');
+  assert.equal(getTemplate('그').strokes.at(-1).type, '가로');
+  const exact = (ch) => getTemplate(ch).strokes.map((s) => s.points.map((p) => ({ ...p })));
+  for (const [wrote, target] of [['구', '고'], ['고', '가'], ['노', '고'], ['두', '부']]) {
+    assert.ok(evaluate(target, exact(wrote)).score <= 60, `${wrote} → ${target}`);
+  }
 });
 
 test('모음 획은 가로는 왼→오, 세로는 위→아래', async () => {
@@ -167,14 +179,21 @@ test('엉성해도 맞는 글자는 WRONG_CHAR가 아니다', () => {
 test('교사 채점 표본과 점수가 맞는다', async () => {
   const fs = await import('node:fs');
   const dir = new URL('./samples/', import.meta.url);
-  const all = [];
+  // 같은 글씨를 다시 매긴 표본(획 좌표가 같음)은 하나로 묶고 교사 점수의 평균을 쓴다
+  const groups = new Map();
   for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.json'))) {
     const data = JSON.parse(fs.readFileSync(new URL(f, dir), 'utf8'));
-    for (const [k, s] of (data.samples || [data]).entries()) if (!s.disputed) all.push({ id: `${f}#${k}`, ...s });
+    for (const [k, s] of (data.samples || [data]).entries()) {
+      if (s.disputed) continue;
+      const key = JSON.stringify(s.strokes);
+      if (!groups.has(key)) groups.set(key, { id: `${f}#${k}`, ...s, scores: [] });
+      groups.get(key).scores.push(s.teacherScore);
+    }
   }
+  const all = [...groups.values()].map((g) => ({ ...g, teacherScore: g.scores.reduce((a, v) => a + v, 0) / g.scores.length }));
   const diffs = all.map((s) => {
     const r = evaluate(s.char, s.strokes.map((st) => st.map(([x, y]) => ({ x, y }))), { device: s.device || 'finger', motorSupport: !!s.motorSupport });
-    return { id: s.id, char: s.char, engine: r.score, teacher: s.teacherScore, d: r.score - s.teacherScore };
+    return { id: s.id, char: s.char, engine: r.score, teacher: Math.round(s.teacherScore), d: r.score - s.teacherScore };
   });
   const mae = diffs.reduce((a, x) => a + Math.abs(x.d), 0) / diffs.length;
   const bad = diffs.filter((x) => Math.abs(x.d) > 15).map((x) => `${x.id} ${x.char}: 엔진 ${x.engine} / 교사 ${x.teacher}`);
@@ -391,7 +410,11 @@ test('가나다: 자음을 먼저 다 쓰고 ㅏ, ㅏ를 먼저 쓰면 획순, �
 test('평가 항목: 엔진 코드 변환·예전 표시 옮기기·먼저 말할 항목', async () => {
   const { engineToLabels, migrateLabels, migrateFeedback, primaryLabel, labelCodes, LABELS } = await import('../src/labels.js');
   const { rubricFor } = await import('../demo/rubric.js');
-  assert.equal(LABELS.length, 11);
+  assert.equal(LABELS.length, 12);
+  // 점수 대상 아님: 까닭 태그가 붙어도 같게 본다. 미완성은 점수는 있지만 2단계 학습에서 뺀다
+  const { isExcluded, isNoTrain } = await import('../src/labels.js');
+  assert.ok(isExcluded(['EXCLUDE']) && isExcluded(['EXCLUDE.SCRIBBLE']) && !isExcluded(['OVERSHOOT']) && !isExcluded(null));
+  assert.ok(isNoTrain(['UNFINISHED']) && isNoTrain(['EXCLUDE.MISTOUCH']) && !isNoTrain(['STROKE_COUNT']));
   assert.deepEqual(engineToLabels([{ code: 'MISSING_STROKE' }, { code: 'ALT_FORM' }, { code: 'TOO_BIG' }]), ['STROKE_COUNT', 'SIZE']);
   assert.deepEqual(migrateLabels(['START_POINT', 'SLANT', 'PRAISE', 'MISSING_STROKE', 'EXTRA_STROKE']), ['WRONG_DIRECTION', 'SHAPE.SLANT', 'STROKE_COUNT']);
   assert.equal(migrateLabels(null), null);
@@ -419,7 +442,7 @@ test('뭉갬 후보: 측정값만 남기고 점수는 그대로', () => {
 
 // 쓰기 준비 21종(src/prewrite.js): 모양이 활동지 안에 있고, 그대로 따라 그리면 어느 방향이든 별 3개
 test('쓰기 준비: 21종 모양과 별', async () => {
-  const { ITEMS, parsePath, observe, SHEET_W } = await import('../src/prewrite.js');
+  const { ITEMS, parsePath, observe, obsCodes, resample, SHEET_W } = await import('../src/prewrite.js');
   assert.equal(ITEMS.length, 21);
   assert.deepEqual(ITEMS.map((i) => i.id), Array.from({ length: 21 }, (_, k) => String(k + 5).padStart(2, '0')));
   for (const it of ITEMS) {
@@ -433,14 +456,205 @@ test('쓰기 준비: 21종 모양과 별', async () => {
   }
   const circle = ITEMS.find((i) => i.id === '10'), half = parsePath(circle.d)[0].pts.slice(0, 12);
   assert.ok(observe(circle, [half]).stars < 3, '반만 그린 원은 별 3개가 아님');
+  // 한 번에 긋기(prep-0.2): 같은 모양을 끊어 이어 그리면 별 1개, 크게 벗어나면 별 1개
+  for (const it of ITEMS) {
+    const parts = parsePath(it.d).flatMap((s) => { const p = resample(s.pts, 0.01), m = Math.floor(p.length / 2); return [p.slice(0, m + 1), p.slice(m)]; });
+    const o = observe(it, parts);
+    assert.ok(o.stars === 1 && !o.oneStroke && obsCodes(o).includes('BROKEN'), `${it.id} 끊어 그림 → 별 ${o.stars}`);
+  }
+  const line = parsePath(ITEMS.find((i) => i.id === '05').d).map((s) => s.pts);
+  const bump = line.map((pts, k) => (k ? pts : [...pts.slice(0, 1), { x: pts[0].x + 0.25, y: 0.5 }, ...pts.slice(-1)]));
+  const far = observe(ITEMS.find((i) => i.id === '05'), bump);
+  assert.ok(far.farStray && far.stars === 1, `크게 휜 선 → 별 ${far.stars}`);
+});
+
+// 쓰기 준비 과정 관찰값(기록만): 바르게 그린 선과 흔들린 선·끊어 그은 선·둥글게 돈 모서리를 가른다
+test('쓰기 준비: 과정 관찰값(시간·끊김·흔들림·모서리)', async () => {
+  const { ITEMS, ITEM_BY_ID, parsePath, motion, resample, PREP_LABELS, prepAppLabels, observe } = await import('../src/prewrite.js');
+  // 고르게 따라 그린 선: 점마다 시각을 붙인다(1초에 높이 0.5만큼, 획 사이 0.6초 쉼)
+  const timed = (strokes) => { let t = 0; return strokes.map((s, k) => { if (k) t += 600; return resample(s, 0.01).map((p, i, a) => { if (i) t += (Math.hypot(p.x - a[i - 1].x, p.y - a[i - 1].y) / 0.5) * 1000; return { ...p, t: Math.round(t) }; }); }); };
+  for (const it of ITEMS) {
+    const m = motion(it, timed(parsePath(it.d).map((s) => s.pts)));
+    assert.equal(m.extraLifts, 0, `${it.id} 끊김 없음`);
+    assert.ok(m.jitter < 0.02, `${it.id} 흔들림 ${m.jitter}`);
+    if (m.endpointErr != null) assert.ok(m.endpointErr < 0.01, `${it.id} 끝점 ${m.endpointErr}`);
+    if (m.cornerErr != null) assert.ok(m.cornerErr < 0.02, `${it.id} 모서리 ${m.cornerErr}`);
+    assert.ok(m.durationMs > 0 && m.speed > 0.3 && m.speed < 0.7, `${it.id} 시간·속도 ${m.durationMs} ${m.speed}`);
+    assert.ok(m.speedCV < 0.3, `${it.id} 속도 고르기 ${m.speedCV}`);
+  }
+  const v = ITEM_BY_ID['05'], line = parsePath(v.d).map((s) => s.pts);
+  // 흔들린 선
+  const wobbly = line.map((s) => resample(s, 0.01).map((p, i) => ({ x: p.x + Math.sin(i * 1.9) * 0.012, y: p.y })));
+  assert.ok(motion(v, timed(wobbly)).jitter > 0.1, '흔들린 선');
+  // 크게 휘어 길에서 멀어진 선: 흔들림이 아니라 벗어난 거리로 잡는다
+  const swerve = line.map((s) => resample(s, 0.01).map((p, i) => ({ x: p.x + Math.sin(i / 8) * 0.1, y: p.y })));
+  const ms = motion(v, timed(swerve));
+  assert.ok(ms.devMax > 0.08 && ms.devMean > motion(v, timed(line)).devMean + 0.03, '크게 휜 선');
+  // 첫 세로선을 두 번 끊어 그음
+  const r0 = resample(line[0], 0.01), cut = [r0.slice(0, 20), r0.slice(20), ...line.slice(1)];
+  assert.equal(motion(v, timed(cut)).extraLifts, 1, '끊어 그음');
+  // 직각선(11)의 모서리를 둥글게 돎: 꼭짓점 근처를 대각으로 질러 감
+  const L = ITEM_BY_ID['11'], [a, b] = parsePath(L.d).map((s) => s.pts);
+  const corner = a[1], round = [a[0], { x: corner.x, y: corner.y - 0.12 }, { x: corner.x + 0.12, y: corner.y }, a[2]];
+  assert.ok(motion(L, timed([round, b])).cornerErr > motion(L, timed([a, b])).cornerErr + 0.02, '모서리 둥글림');
+  // 시각이 없으면 시간 값은 비운다
+  assert.equal(motion(v, line).durationMs, null);
+  // 평가 항목 8개, 앱이 짚는 항목은 별 계산 값에서만
+  assert.equal(PREP_LABELS.length, 8);
+  assert.deepEqual(prepAppLabels(v, observe(v, line)), []);
+  assert.ok(prepAppLabels(v, observe(v, [line[0]])).includes('P_PARTIAL'), '세로선 하나만 그림');
+});
+
+test('채점실 현황: 글자 × 점수대별로 채점 전·표본을 센다', async () => {
+  const { tally } = await import('../demo/dev-status.js');
+  const t = tally([
+    { ch: 'ㄷ', engine_score: 95, dev_score: null, dev_labeled_at: null },
+    { ch: 'ㄷ', engine_score: 65, dev_score: null, dev_labeled_at: null },
+    { ch: 'ㄷ', engine_score: 65, dev_score: 60, dev_labeled_at: '2026-12-02' },
+    { ch: 'ㄷ', engine_score: 40, dev_score: null, dev_labeled_at: '2026-12-02' }, // 채점 제외: 어느 쪽에도 안 셈
+  ]);
+  assert.equal(t['ㄷ'].S.todo, 1);
+  assert.equal(t['ㄷ'].C.todo, 1);
+  assert.equal(t['ㄷ'].C.server, 1);
+  assert.equal(t['ㄷ'].F.todo + t['ㄷ'].F.server, 0);
+});
+
+test('함께 채점: 나눠 맡기·오늘 몫 고르기·비교·표본 칸', async () => {
+  const { buildQueue, isCommon, ownerOf, mineToRate, compareRatings, attemptPatch } = await import('../demo/grade-queue.js');
+  const raters = [{ user_id: 'u1', display_name: '김경민' }, { user_id: 'u2', display_name: '박진영' }];
+  const ids = Array.from({ length: 200 }, (_, i) => `${(i * 2654435761 % 4294967296).toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`);
+  // 모든 글씨는 함께 채점이거나 정확히 한 명 몫
+  for (const id of ids) assert.equal([mineToRate(id, 'u1', raters), mineToRate(id, 'u2', raters)].filter(Boolean).length, isCommon(id) ? 2 : 1);
+  const common = ids.filter(isCommon).length;
+  assert.ok(common > 20 && common < 60, `함께 채점 ${common}/200`);
+  assert.ok(ids.some((id) => !isCommon(id) && ownerOf(id, raters) === 'u2'));
+  // 표본이 많은 ㄱ보다 표본 없는 ㅏ를 먼저, 한 학생의 같은 글자는 처음·마지막만
+  const rows = ids.map((id, i) => ({ id, ch: i < 150 ? 'ㄱ' : 'ㅏ', writer: `초-3-0${i % 3 + 1}`, engine_score: [95, 85, 75, 65, 30][i % 5], dev_score: null, dev_labeled_at: null, created_at: `2026-11-${String(10 + (i % 20)).padStart(2, '0')}` }));
+  const { picked } = buildQueue({ rows, me: 'u1', raters, ratedByMe: new Set(), size: 6 });
+  assert.equal(picked[0].ch, 'ㅏ');
+  // ㄱ은 예전 교사 표본으로 이미 5개를 넘어 '충분': ㅏ가 5개를 채울 때까지는 내지 않고, 그 뒤에야 여유분으로
+  assert.equal(picked.map((p) => p.ch).join(''), 'ㅏㅏㅏㅏㅏㄱ');
+  assert.equal(picked[5].reason, '충분한 글자(여유분)');
+  const seen = {}; for (const p of picked) seen[`${p.writer}|${p.ch}`] = (seen[`${p.writer}|${p.ch}`] || 0) + 1;
+  assert.ok(Object.values(seen).every((n) => n <= 2));
+  assert.ok(picked.every((p) => mineToRate(p.id, 'u1', raters)));
+  // 비교
+  const cmp = compareRatings([
+    { attempt_id: 'a', rater: 'u1', grade: 'B', main_issue: 'OVERSHOOT' }, { attempt_id: 'a', rater: 'u2', grade: 'C', main_issue: 'OVERSHOOT!' },
+    { attempt_id: 'b', rater: 'u1', grade: 'S', main_issue: null }, { attempt_id: 'b', rater: 'u2', grade: 'S', main_issue: null },
+    { attempt_id: 'c', rater: 'u1', grade: 'A', main_issue: null },
+  ]);
+  assert.deepEqual([cmp.n, cmp.sameGrade, cmp.withinOne, cmp.sameIssue], [2, 50, 100, 100]);
+  const { compareDetail } = await import('../demo/grade-queue.js');
+  const d = compareDetail([
+    { attempt_id: 'a', rater: 'u1', grade: 'B', main_issue: 'OVERSHOOT' }, { attempt_id: 'a', rater: 'u2', grade: 'C', main_issue: 'OVERSHOOT!' },
+    { attempt_id: 'b', rater: 'u1', grade: 'S', main_issue: null }, { attempt_id: 'b', rater: 'u2', grade: 'S', main_issue: null },
+    { attempt_id: 'c', rater: 'u1', grade: 'A', main_issue: 'SHAPE' }, { attempt_id: 'c', rater: 'u2', grade: 'B', main_issue: 'GAP' },
+  ], 'u1', 'u2', (id) => ({ a: 'ㄱ', b: 'ㅏ', c: '가' })[id]);
+  assert.equal(d.n, 3);
+  assert.equal(d.matrix.B.C, 1); assert.equal(d.matrix.S.S, 1);
+  assert.ok(Math.abs(d.harsh - 2 / 3) < 1e-9, '상대가 평균 2/3등급 낮게');
+  assert.ok(d.kappa > 0 && d.kappa < 1);
+  assert.deepEqual(d.byIssue.OVERSHOOT, { n: 1, both: 1 });
+  assert.deepEqual(d.byIssue.SHAPE, { n: 1, both: 0 });
+  assert.deepEqual(d.byGroup['가나다'], { n: 1, same: 0 });
+  // 표본 칸: 등급만 → 대표 점수, 제외 → 점수 없음
+  assert.deepEqual([attemptPatch({ grade: 'B', score: null, main_issue: 'GAP!' }, 'u1').dev_score, attemptPatch({ grade: 'B', score: null, main_issue: 'GAP!' }, 'u1').dev_feedback], [75, 'GAP']);
+  const x = attemptPatch({ grade: 'X', score: null, main_issue: null }, 'u1');
+  assert.deepEqual([x.dev_score, x.dev_issues], [null, ['EXCLUDE']]);
+  assert.deepEqual(attemptPatch({ grade: 'X', score: null, main_issue: 'SCRIBBLE' }, 'u1').dev_issues, ['EXCLUDE.SCRIBBLE']);
+  const o = attemptPatch({ grade: 'C', score: null, main_issue: 'OTHER', note: '획이 떨림' }, 'u1');
+  assert.deepEqual([o.dev_score, o.dev_issues, o.dev_feedback], [65, null, null]);
+});
+
+test('뭉갬 후보는 점수는 그대로, 학생에게는 \'천천히, 바르게\' 한 문장만', async () => {
+  const { feedbackKo, speechKo, MASH_SAY } = await import('../src/feedback-ko.js');
+  // 'ㅂ' 칸에 대각선을 이리저리 겹쳐 마구 그은 글씨(한 획)
+  const corners = [[0.2, 0.2], [0.8, 0.8], [0.2, 0.8], [0.8, 0.2], [0.5, 0.15], [0.5, 0.85], [0.15, 0.5], [0.85, 0.5]];
+  const zig = [Array.from({ length: 24 }, (_, i) => { const [x, y] = corners[i % 8]; return { x: x + (i % 3) * 0.01, y }; })];
+  const r = evaluate('ㅂ', zig);
+  assert.equal(r.measures.mashCandidate, 1, `엇갈림 ${r.measures.mashCrossings}, 길이 ${r.measures.mashLenRatio}`);
+  assert.deepEqual(feedbackKo(r), [MASH_SAY]);
+  assert.equal(speechKo(r), MASH_SAY);
+  // 운동 지원 학생은 뭉갬 후보로 보지 않는다(원래 피드백)
+  assert.equal(evaluate('ㅂ', zig, { motorSupport: true }).measures.mashCandidate, 0);
+  assert.notDeepEqual(feedbackKo(evaluate('ㅂ', zig, { motorSupport: true })), [MASH_SAY]);
+  // 바르게 쓴 글씨는 영향 없음
+  const ok = evaluate('ㅂ', getTemplate('ㅂ').strokes.map((s) => s.points.map((p) => ({ ...p }))));
+  assert.notDeepEqual(feedbackKo(ok), [MASH_SAY]);
+});
+
+// 숙달 기준: 같은 활동·걸음의 최근 5번 중 4번이 별 3개면 다음 걸음, 별 1개가 3번 이어지면 앞 걸음
+test('쓰기 준비: 5번 중 4번 통과·되돌리기', async () => {
+  const { stepDecision, everMastered } = await import('../src/prewrite.js');
+  const d = (s, o) => stepDecision(s, o);
+  assert.equal(d([]), 'stay');
+  assert.equal(d([3]), 'stay', '한 번으로는 통과 아님');
+  assert.equal(d([3, 3, 3]), 'stay');
+  assert.equal(d([3, 3, 3, 3]), 'up', '네 번 연속이면 통과');
+  assert.equal(d([3, 2, 3, 3, 3]), 'up', '5번 중 4번');
+  assert.equal(d([3, 2, 3, 2, 3]), 'stay', '5번 중 3번은 아직');
+  assert.equal(d([3, 3, 3, 2, 2, 3]), 'stay', '오래된 성공은 창 밖으로 빠짐');
+  assert.equal(d([1, 1]), 'stay');
+  assert.equal(d([1, 1, 1]), 'down', '별 1개 세 번이면 한 걸음 앞으로');
+  assert.equal(d([1, 2, 1, 1]), 'stay', '별 2개가 끼면 이어진 실패가 아님');
+  assert.equal(d([3], { once: true }), 'up', "'한 번에' 설정");
+  assert.equal(d([2], { once: true }), 'stay');
+  assert.equal(d([1, 1, 1], { once: true }), 'down');
+  assert.equal(everMastered([true, true, false, true, true]), true);
+  assert.equal(everMastered([true, false, true, false, true, false]), false);
+  assert.equal(everMastered([false, true, true, true, true, false]), true, '중간 구간에서 넘었으면 숙달');
+});
+
+// 함께 채점 쓰기 준비 세트: 영역 5개에서 고르게, 한글 글씨와 섞이지 않게, 이미 채운 영역은 뒤로
+test('함께 채점: 쓰기 준비 세트는 영역을 고르게', async () => {
+  const { buildPrepQueue, buildQueue, prepItemOf, attemptPatch, PREP_TARGET_PER_AREA } = await import('../demo/grade-queue.js');
+  const raters = [{ user_id: 'u1', display_name: '김경민' }];
+  const id = (i) => `${(i * 2654435761 % 4294967296).toString(16).padStart(8, '0')}-0000-4000-8000-000000000000`;
+  // 단일 방향(05) 기록이 대부분, 다른 영역은 조금씩
+  const chs = [...Array(60).fill('P05'), 'P08', 'P10', 'P11', 'P16', 'P22', 'P23'];
+  const rows = chs.map((ch, i) => ({ id: id(i), ch, prep_step: 1 + (i % 4), writer: `초-3-0${i % 5}`, engine_score: 70, dev_score: null, dev_labeled_at: null, created_at: `2026-12-0${1 + (i % 7)}T0${i % 10}:00` }));
+  rows.push({ id: id(999), ch: 'ㄱ', prep_step: null, writer: '초-3-01', engine_score: 80, dev_score: null, dev_labeled_at: null, created_at: '2026-12-01' });
+  const { picked, leftToTarget } = buildPrepQueue({ rows, me: 'u1', raters, ratedByMe: new Set(), size: 10 });
+  assert.equal(leftToTarget, 5 * PREP_TARGET_PER_AREA);
+  assert.ok(picked.every((p) => prepItemOf(p)), '한글 글씨는 들어오지 않음');
+  const areas = new Set(picked.slice(0, 5).map((p) => prepItemOf(p).area));
+  assert.equal(areas.size, 5, `앞 5개가 영역 5개를 다 돎: ${[...areas]}`);
+  // 한글 세트에는 쓰기 준비가 들어오지 않음
+  assert.ok(buildQueue({ rows, me: 'u1', raters, ratedByMe: new Set(), size: 10 }).picked.every((p) => !prepItemOf(p)));
+  // 단일 방향이 20개를 채우면 다른 영역부터
+  const full = rows.map((r, i) => (r.ch === 'P05' && i < 25 ? { ...r, dev_labeled_at: '2026-12-07', dev_score: 80 } : r));
+  const q2 = buildPrepQueue({ rows: full, me: 'u1', raters, ratedByMe: new Set(), size: 6 }).picked;
+  assert.ok(q2.slice(0, 5).every((p) => prepItemOf(p).area !== 'single'), '채운 영역은 뒤로');
+  // 쓰기 준비 항목은 dev_issues에는 들어가고 한글 피드백 칸에는 안 들어감
+  const patch = attemptPatch({ grade: 'B', score: null, main_issue: 'P_STRAY' }, 'u1');
+  assert.deepEqual(patch.dev_issues, ['P_STRAY']); assert.equal(patch.dev_feedback, null);
+});
+
+// 버전 빠뜨림 막기: 고정된 시험 글씨의 채점 결과(지문)가 저장된 것과 같아야 한다.
+// 다르면 버전·날짜를 올리고 docs/versions.md에 적은 뒤 node tools/fingerprint.mjs (버전을 안 올리면 도구가 거부)
+test('버전: 채점 결과가 바뀌면 버전을 올렸는지', async () => {
+  const fs = await import('node:fs');
+  const { fingerprint } = await import('../tools/fingerprint.mjs');
+  const saved = JSON.parse(fs.readFileSync(new URL('./version-fingerprint.json', import.meta.url), 'utf8'));
+  const now = fingerprint();
+  for (const k of ['engine', 'prep']) {
+    const name = k === 'engine' ? '한글 엔진(src/engine.js ENGINE_VERSION)' : '쓰기 준비(src/prewrite.js PREP_VERSION)';
+    assert.deepEqual(now[k], saved[k], now[k].hash !== saved[k].hash
+      ? `${name}: 채점 결과가 바뀌었어요. 버전·날짜를 올리고 docs/versions.md에 적은 뒤 node tools/fingerprint.mjs`
+      : `${name}: 버전을 바꿨으면 node tools/fingerprint.mjs로 지문을 다시 써요`);
+  }
+  const doc = fs.readFileSync(new URL('../docs/versions.md', import.meta.url), 'utf8');
+  assert.ok(doc.includes(`| ${now.engine.version} |`) && doc.includes(`| ${now.prep.version} |`), 'docs/versions.md에 지금 버전이 있어야 해요');
 });
 
 // 받침 없는 글자 전체(자음 14 × 모음 21)와 두 글자 낱말(src/words.js)
 test('낱말: 받침 없는 글자 294자와 두 글자 낱말 통과 기준', async () => {
   const { WORDS, PASS_AVG, evaluateWord } = await import('../src/words.js');
-  const all = [...listChars('syllable'), ...listChars('syllable-all')];
-  assert.equal(all.length, 294);
-  assert.equal(listChars().length, 49, '연습 탭 목록은 그대로 49자');
+  const all = [...listChars('syllable'), ...listChars('syllableH'), ...listChars('syllable-all')];
+  assert.equal(all.length, 294, '가~하 14 + 고구그 42 + 나머지 238');
+  assert.equal(listChars('syllable-all').length, 238);
+  assert.ok(!listChars().some((ch) => listChars('syllable-all').includes(ch)), '낱말용 글자는 연습 탭 목록에 안 나옴');
   for (const ch of all) assert.ok(evaluate(ch, perfect(ch)).score >= 95, `${ch} 바르게 쓰면 95점 이상`);
   // 모음을 바꿔 쓰면 다른 글자
   for (const [t, w] of [['가', '거'], ['오', '우'], ['시', '사'], ['과', '고']]) assert.ok(codes(evaluate(t, perfect(w))).includes('WRONG_CHAR'), `${t} 자리에 ${w}`);

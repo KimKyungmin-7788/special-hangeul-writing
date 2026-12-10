@@ -3,7 +3,7 @@
 // - 4걸음: 통로 안에서 → 점선 따라 → 점 잇기 → 보고 그리기. 별 3개면 다음 걸음, 4걸음을 마치면 다음 활동
 // - 데려다주기: 획의 시작점에 캐릭터, 끝점에 목표. 펜으로 끌고 가면 따라오고, 닿으면 반가워한다(설정에서 끌 수 있음)
 // - 다 그리면 서버에 보낸다(글자 칸 'P05', 걸음 prep_step). 진행은 쓰는 사람마다 이 기기에도 기억
-import { ITEMS, ITEM_BY_ID, AREAS, STEPS, SHEET_W, parsePath, resample, keyPoints, observe, sayFor, stepTol, obsCodes } from '../src/prewrite.js';
+import { ITEMS, ITEM_BY_ID, AREAS, STEPS, SHEET_W, parsePath, resample, keyPoints, observe, sayFor, stepTol, obsCodes, stepDecision, MASTERY } from '../src/prewrite.js';
 
 const ARRIVE_COVER = 0.75; // 이만큼 따라 그린 뒤 끝점에 닿아야 '도착'(지름길로 바로 가지 못하게)
 
@@ -86,6 +86,10 @@ export function createPrep(api) {
   const progKey = () => `hw-prep:${api.writer() || 'guest'}`;
   const progress = () => { try { return JSON.parse(localStorage.getItem(progKey()) || '{}'); } catch { return {}; } };
   const saveProgress = (p) => { try { localStorage.setItem(progKey(), JSON.stringify(p)); } catch {} };
+  // 활동·걸음마다 받은 별(숙달 기준 판정용): { '05-1': [3, 2, 3] }
+  const histKey = () => `hw-prep-hist:${api.writer() || 'guest'}`;
+  const hist = () => { try { return JSON.parse(localStorage.getItem(histKey()) || '{}'); } catch { return {}; } };
+  const saveHist = (h) => { try { localStorage.setItem(histKey(), JSON.stringify(h)); } catch {} };
   const charOn = () => $('prepChar').checked;
   const tol = () => stepTol(step, $('prepLane').value);
   let t0 = 0; // 이번 활동지의 첫 획을 시작한 시각(쓴 시각을 밀리초로 남김)
@@ -190,7 +194,7 @@ export function createPrep(api) {
   function choose(id, s) {
     item = ITEM_BY_ID[id]; const done = progress()[id] || 0;
     step = s || Math.min(4, done + 1);
-    clearTimeout(advanceTimer); api.clearNote(); api.toast(''); reset(); renderSteps(); api.refreshGrid();
+    clearTimeout(advanceTimer); api.clearNote(); api.toast(''); reset(); renderSteps(); api.refreshGrid(); api.resetModel();
   }
   const progressText = () => { const p = progress(); return `${ITEMS.filter((it) => (p[it.id] || 0) >= 4).length}/${ITEMS.length}`; };
 
@@ -266,6 +270,41 @@ export function createPrep(api) {
     anim = requestAnimationFrame(tick);
   }
 
+  // ---------- 시범 칸(모델링) ----------
+  // 활동지 옆에서 이 모양을 그리는 모습을 계속 되풀이해 보여 준다. 재생·멈춤·속도는 demo.js가 한글 시범과 함께 맡는다.
+  const mv = $('prepModel'), mc = mv.getContext('2d');
+  let MW = 0, MH = 0, plan = null;
+  mv.addEventListener('pointerdown', () => api.toast('여기는 시범이에요. 활동지에 그려요 ✏️'));
+  function fitModel(widthPx) {
+    const w = Math.max(120, Math.round(widthPx)), h = Math.round(w / SHEET_W), dpr = window.devicePixelRatio || 1;
+    mv.style.width = `${w}px`; mv.style.height = `${h}px`; mv.width = w * dpr; mv.height = h * dpr; MW = w; MH = h;
+    mc.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function modelPlan() {
+    if (plan && plan.item === item) return plan;
+    let t = 0;
+    const lens = parsePath(item.d).map((s) => resample(s.pts, 0.01));
+    const spans = lens.map((p, i) => { const a = t + (i ? 250 : 0), b = a + 500 + p.length * 9; t = b; return [a, b]; });
+    return (plan = { item, lens, spans, total: t + 1400 });
+  }
+  function drawModel(time) {
+    if (!MW) return;
+    const { lens, spans, total } = modelPlan(), t = time % total;
+    const line = (pts) => { mc.beginPath(); pts.forEach((p, i) => (i ? mc.lineTo(p.x * MH, p.y * MH) : mc.moveTo(p.x * MH, p.y * MH))); mc.stroke(); };
+    mc.clearRect(0, 0, MW, MH); mc.lineCap = 'round'; mc.lineJoin = 'round'; mc.lineWidth = Math.max(3, MH * 0.03);
+    mc.strokeStyle = 'rgba(61,99,184,.14)'; lens.forEach(line); // 모양 전체를 아주 옅게
+    lens.forEach((p, k) => {
+      const [a, b] = spans[k]; if (t < a) return;
+      const f = Math.min(1, (t - a) / (b - a)), part = p.slice(0, Math.max(2, Math.round(p.length * f)));
+      mc.strokeStyle = '#3d63b8'; line(part);
+      if (f < 1) { // 지금 그리는 획은 끝에 캐릭터(또는 점)
+        const tip = part[part.length - 1];
+        if (charOn()) sprite(mc, pair(k)[0], tip.x * MH, tip.y * MH, Math.max(12, MH * 0.1) * 0.75);
+        else { mc.fillStyle = '#3d63b8'; mc.beginPath(); mc.arc(tip.x * MH, tip.y * MH, 5, 0, 7); mc.fill(); }
+      }
+    });
+  }
+
   // ---------- 확인 ----------
   function done() {
     clearTimeout(autoTimer); stopAnim();
@@ -273,7 +312,21 @@ export function createPrep(api) {
     const say = sayFor(item, o);
     api.showResult({ item, step, o, say });
     if (strokes.length) api.send({ ch: `P${item.id}`, step, strokes, score: o.score, issues: obsCodes(o) });
-    if (o.stars === 3) {
+    if (!strokes.length) return o; // 빈 활동지는 회차로 세지 않는다
+    // 통과는 '5번 중 4번'(⚙ 설정에서 '한 번에'로 바꿀 수 있음), 별 1개가 3번 이어지면 한 걸음 앞으로
+    const once = $('prepPass').value === 'once', key = `${item.id}-${step}`, h = hist();
+    h[key] = [...(h[key] || []), o.stars].slice(-10);
+    const d = stepDecision(h[key], { once });
+    if (d !== 'stay') { delete h[key]; delete h[`${item.id}-${step + (d === 'up' ? 1 : -1)}`]; } // 옮긴 걸음은 새로 센다
+    saveHist(h);
+    if (d === 'down' && step > 1) {
+      advanceTimer = setTimeout(() => { step -= 1; api.toast(`앞 걸음에서 조금 더 연습해요: ${STEPS[step - 1].name}`); reset(); renderSteps(); }, 1300);
+    } else if (d === 'stay' && o.stars === 3 && !once) {
+      const n = h[key].slice(-MASTERY.window).filter((s) => s === 3).length;
+      api.toast(`별 3개 ${'●'.repeat(n)}${'○'.repeat(MASTERY.need - n)} · ${MASTERY.need}번 모이면 다음 걸음`);
+      advanceTimer = setTimeout(() => { api.clearNote(); reset(); }, 1300); // 같은 걸음을 한 번 더
+    } else if (d === 'stay') api.toast('');
+    if (d === 'up') {
       const p = progress(); p[item.id] = Math.max(p[item.id] || 0, step); saveProgress(p); api.refreshGrid();
       advanceTimer = setTimeout(() => {
         if (step < 4) { step += 1; api.toast(`다음 걸음: ${STEPS[step - 1].name}`); reset(); renderSteps(); }
@@ -284,5 +337,5 @@ export function createPrep(api) {
   }
   function clear() { clearTimeout(autoTimer); clearTimeout(advanceTimer); api.clearNote(); reset(); }
 
-  return { fit, draw, demo, done, clear, renderItems, renderSteps, progressText, choose, reset, get item() { return item; }, get step() { return step; } };
+  return { fit, fitModel, drawModel, draw, demo, done, clear, renderItems, renderSteps, progressText, choose, reset, get item() { return item; }, get step() { return step; } };
 }

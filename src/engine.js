@@ -5,8 +5,10 @@
 import { CONSONANTS } from './strokes-consonants.js';
 import { VOWELS } from './strokes-vowels.js';
 
-// 채점 규칙이 바뀌면 올린다. 서버에 저장한 글씨마다 어느 엔진으로 채점했는지 남긴다
-export const ENGINE_VERSION = '0.5';
+// 채점 결과가 바뀌면 올린다(작게 바뀌면 끝자리 0.6 → 0.6.1, 크게 바뀌면 0.6 → 0.7). 날짜도 함께.
+// 서버에 저장한 글씨마다 어느 엔진으로 채점했는지 남긴다. 기록: docs/versions.md, 빠뜨리면 npm test가 알려 준다
+export const ENGINE_VERSION = '0.6';
+export const ENGINE_DATE = '2026-12-02';
 
 const N = 32; // 획 하나를 다시 찍을 점 개수
 
@@ -163,8 +165,81 @@ for (const c of SYLLABLE_ROW) {
   };
 }
 
+// ---------- 받침 없는 가로 모음 글자(고·구·그 꼴): 자음 위 + 모음 아래 ----------
+// 자리 정하는 법(2026-12-02): 교재 칸 원본이 없어 Noto Sans KR 글자를 픽셀로 재고, 같은 글꼴로 잰 가~하를 위 교재 자리(SYL_LAYOUT)에
+// 맞추는 변환(x·y 각각 1차식, 남는 차이 칸의 1.6%)으로 옮겼다. 자음 상자는 모음 가로줄보다 위의 글씨만 잘라 쟀다.
+// 고 꼴: 이 글꼴은 ㄱ 세로와 ㅗ 꼭지를 붙여 그려 바로 잴 수 없어, 깔끔하게 잰 모·보·소·오·조·초는 잰 값,
+// 나머지는 그 꼴 자음 상자에서 아래를 조금 줄인 값(최대 0.55)을 쓰고 꼭지는 y 0.6(또는 자음 아래 +0.04)에서 시작한다.
+// ⚠ 교재 따라쓰기 칸과 교사 검수로 다시 맞춘다.
+//  ㅗ: [자음 상자, 가로 y, 꼭지 x, 꼭지 위 y]   ㅜ: [자음 상자, 가로 y, 꼭지 x, 꼭지 아래 y]   ㅡ: [자음 상자, 가로 y]
+const BAR_X = [0.225, 0.801]; // 가로줄 왼쪽·오른쪽 끝(재어 보니 글자마다 거의 같음)
+const SYL_O = {
+  'ㄱ': [[0.288, 0.267, 0.733, 0.550], 0.753, 0.516, 0.600],
+  'ㄴ': [[0.303, 0.253, 0.747, 0.495], 0.753, 0.516, 0.600],
+  'ㄷ': [[0.303, 0.270, 0.736, 0.506], 0.753, 0.516, 0.600],
+  'ㄹ': [[0.303, 0.265, 0.733, 0.546], 0.753, 0.516, 0.600],
+  'ㅁ': [[0.310, 0.263, 0.716, 0.509], 0.753, 0.516, 0.600],
+  'ㅂ': [[0.307, 0.244, 0.724, 0.537], 0.753, 0.516, 0.600],
+  'ㅅ': [[0.228, 0.246, 0.801, 0.523], 0.753, 0.516, 0.600],
+  'ㅇ': [[0.292, 0.244, 0.735, 0.515], 0.753, 0.516, 0.600],
+  'ㅈ': [[0.236, 0.274, 0.785, 0.551], 0.753, 0.516, 0.600],
+  'ㅊ': [[0.236, 0.235, 0.790, 0.579], 0.753, 0.516, 0.619],
+  'ㅋ': [[0.272, 0.270, 0.741, 0.550], 0.753, 0.516, 0.600],
+  'ㅌ': [[0.306, 0.262, 0.731, 0.540], 0.753, 0.516, 0.600],
+  'ㅍ': [[0.272, 0.265, 0.757, 0.532], 0.753, 0.516, 0.600],
+  'ㅎ': [[0.257, 0.227, 0.764, 0.550], 0.753, 0.516, 0.600],
+};
+const SYL_U = {
+  'ㄱ': [[0.286, 0.227, 0.721, 0.456], 0.516, 0.513, 0.836],
+  'ㄴ': [[0.307, 0.213, 0.743, 0.408], 0.563, 0.513, 0.836],
+  'ㄷ': [[0.307, 0.221, 0.729, 0.420], 0.563, 0.513, 0.836],
+  'ㄹ': [[0.307, 0.221, 0.732, 0.459], 0.586, 0.513, 0.836],
+  'ㅁ': [[0.302, 0.221, 0.721, 0.425], 0.563, 0.513, 0.836],
+  'ㅂ': [[0.305, 0.213, 0.727, 0.461], 0.586, 0.513, 0.836],
+  'ㅅ': [[0.228, 0.213, 0.795, 0.417], 0.563, 0.513, 0.836],
+  'ㅇ': [[0.294, 0.216, 0.732, 0.439], 0.563, 0.513, 0.836],
+  'ㅈ': [[0.241, 0.232, 0.790, 0.456], 0.563, 0.513, 0.836],
+  'ㅊ': [[0.230, 0.192, 0.799, 0.477], 0.596, 0.513, 0.836],
+  'ㅋ': [[0.284, 0.238, 0.737, 0.503], 0.563, 0.513, 0.836],
+  'ㅌ': [[0.307, 0.221, 0.729, 0.459], 0.586, 0.513, 0.836],
+  'ㅍ': [[0.273, 0.221, 0.756, 0.456], 0.586, 0.513, 0.836],
+  'ㅎ': [[0.259, 0.197, 0.768, 0.524], 0.621, 0.513, 0.836],
+};
+const SYL_EU = {
+  'ㄱ': [[0.288, 0.267, 0.733, 0.681], 0.738],
+  'ㄴ': [[0.303, 0.253, 0.747, 0.510], 0.738],
+  'ㄷ': [[0.303, 0.270, 0.736, 0.521], 0.738],
+  'ㄹ': [[0.303, 0.265, 0.733, 0.561], 0.738],
+  'ㅁ': [[0.309, 0.270, 0.717, 0.530], 0.738],
+  'ㅂ': [[0.306, 0.251, 0.725, 0.552], 0.738],
+  'ㅅ': [[0.227, 0.245, 0.802, 0.547], 0.738],
+  'ㅇ': [[0.290, 0.248, 0.736, 0.533], 0.738],
+  'ㅈ': [[0.248, 0.278, 0.786, 0.558], 0.738],
+  'ㅊ': [[0.234, 0.235, 0.790, 0.590], 0.753],
+  'ㅋ': [[0.272, 0.270, 0.741, 0.681], 0.738],
+  'ㅌ': [[0.306, 0.262, 0.731, 0.555], 0.738],
+  'ㅍ': [[0.272, 0.265, 0.757, 0.547], 0.738],
+  'ㅎ': [[0.257, 0.227, 0.764, 0.615], 0.753],
+};
+const line = (type, a, b) => ({ type, closed: false, points: resample([a, b]), variants: [] });
+for (const [vowel, jung, table] of [['ㅗ', 8, SYL_O], ['ㅜ', 13, SYL_U], ['ㅡ', 18, SYL_EU]]) for (const c of SYLLABLE_ROW) {
+  const cons = templates[c], [box, barY, sx, sy] = table[c];
+  const ch = String.fromCharCode(0xAC00 + (CHOSEONG.indexOf(c) * 21 + jung) * 28);
+  const consBox = boxOf(cons.strokes), to = { x0: box[0], y0: box[1], x1: box[2], y1: box[3] };
+  const bar = line('가로', { x: BAR_X[0], y: barY }, { x: BAR_X[1], y: barY });
+  // 획순: ㅗ는 꼭지 → 가로, ㅜ는 가로 → 꼭지(위에서 아래로)
+  const v = vowel === 'ㅗ' ? [line('세로', { x: sx, y: sy }, { x: sx, y: barY }), bar]
+    : vowel === 'ㅜ' ? [bar, line('세로', { x: sx, y: barY }, { x: sx, y: sy })] : [bar];
+  templates[ch] = {
+    char: ch, name: ch, group: 'syllableH',
+    parts: [c, vowel],
+    strokes: [...placeStrokes(cons.strokes, to, consBox), ...v],
+    altForms: cons.altForms.map((f) => [...placeStrokes(f, to, consBox), ...v]),
+  };
+}
+
 // ---------- 받침 없는 글자 전체(자음 14 × 모음 21): 낱말 쓰기용 ----------
-// 가~하(자음+ㅏ)는 위에서 교재를 재서 만들었고, 나머지 모음은 모음 꼴에 따라 자리를 나눠 만든다(2026-12-10, 교사 검수 전).
+// 가~하(자음+ㅏ)와 고·구·그 꼴(위에서 잰 값)은 그대로 쓰고, 나머지 모음은 모음 꼴에 따라 자리를 나눠 만든다(2026-12-10, 교사 검수 전).
 //  세로 모음(ㅏㅑㅓㅕㅣ): 자음 왼쪽, 모음 오른쪽 / ㅐㅒㅔㅖ: 자음을 조금 좁게
 //  가로 모음(ㅗㅛㅜㅠㅡ): 자음 위, 모음 아래 / 섞인 모음(ㅘㅙㅚㅝㅞㅟㅢ): 자음 왼쪽 위, 모음이 아래와 오른쪽을 감쌈
 // 이 글자들은 group 'syllable-all'(연습 탭의 '가나다'와 listChars() 전체 목록에는 나오지 않음)
@@ -180,7 +255,7 @@ const SYL_BOX = {
 const pick = (o, k) => o[k] || o._;
 for (const c of SYLLABLE_ROW) for (const vw of JUNG) {
   const ch = String.fromCharCode(0xAC00 + (CHOSEONG.indexOf(c) * 21 + JUNG.indexOf(vw)) * 28);
-  if (templates[ch]) continue; // 가~하는 위에서 만든 것을 쓴다
+  if (templates[ch]) continue; // 가~하·고구그는 위에서 잰 것을 쓴다
   const cons = templates[c], kind = VOWEL_KIND[vw], B = SYL_BOX[kind];
   const consBox = boxOf(cons.strokes);
   let cb;
@@ -199,7 +274,9 @@ for (const c of SYLLABLE_ROW) for (const vw of JUNG) {
     altForms: cons.altForms.map((f) => [...placeStrokes(f, to, consBox), ...vs]) };
 }
 
-/** @param {'consonant'|'vowel'|'syllable'|'syllable-all'} [group] 생략하면 낱자·가~하 49자(받침 없는 글자 전체는 'syllable-all'로) */
+const isSyllable = (t) => t.group === 'syllable' || t.group === 'syllableH' || t.group === 'syllable-all';
+
+/** @param {'consonant'|'vowel'|'syllable'|'syllableH'|'syllable-all'} [group] 생략하면 낱자·가~하·고구그('syllable-all' 238자는 낱말용이라 빠짐). syllable은 가~하, syllableH는 고·구·그 꼴 */
 export function listChars(group) {
   return Object.keys(templates).filter((ch) => (group ? templates[ch].group === group : templates[ch].group !== 'syllable-all'));
 }
@@ -416,10 +493,9 @@ function evaluateWith(char, tpl, userStrokes, opts) {
   let look = null;
   for (const other of Object.values(templates)) {
     if (other.char === char) continue;
-    const isSyl = (t) => t.group === 'syllable' || t.group === 'syllable-all';
-    if (isSyl(other) !== isSyl(tpl)) continue; // 낱자는 낱자끼리, 글자는 글자끼리
+    if (isSyllable(other) !== isSyllable(tpl)) continue; // 낱자는 낱자끼리, 글자는 글자끼리
     // 글자는 자음이나 모음이 같은 글자와만 견준다(가↔거·고, 가↔나). 모든 글자와 견주면 느리고 엉뚱한 짝이 생긴다
-    if (isSyl(tpl) && other.parts[0] !== tpl.parts[0] && other.parts[1] !== tpl.parts[1]) continue;
+    if (isSyllable(tpl) && other.parts[0] !== tpl.parts[0] && other.parts[1] !== tpl.parts[1]) continue;
     // 획 수를 맞게 썼으면 획 수가 같은 글자와만 견준다(ㅏ↔ㅓ, ㅐ↔ㅔ처럼 실제로 헷갈리는 짝)
     if ((user.length === nt || result.issues.some((i) => i.code === 'ALT_FORM' || i.code === 'STROKE_SPLIT'))
       && other.strokes.length !== user.length) continue;
@@ -444,6 +520,7 @@ function evaluateWith(char, tpl, userStrokes, opts) {
 //  나. 한 붓 뭉갬: 3획 이상 글자를 절반 이하 획 수로 쓰고, 꺾인 각도 합이 바른 글자보다 MASH_TURN(라디안) 이상 많음
 // 운동 지원 학생은 손떨림으로 꺾임·엇갈림이 많아지므로 후보로 보지 않는다.
 const MASH_LEN = 1.3, MASH_CROSS = 5, MASH_TURN = 10, MASH_STEP = 0.02;
+export const MASH_SCRIBBLE = { len: MASH_LEN, cross: MASH_CROSS }; // 피드백이 '마구 그음'만 고를 때 쓴다(점수와 무관)
 function resampleXY(pts, d) {
   const out = [{ x: pts[0].x, y: pts[0].y }];
   let acc = 0;

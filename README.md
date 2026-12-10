@@ -1,10 +1,11 @@
-# 한글 쓰기 엔진 v0.4
+# 한글 쓰기 엔진 v0.6
 
 화면 없이 계산만 하는 한글 손글씨 채점 엔진입니다. 어느 앱에 붙여도 디자인은 그 앱이 정하고, 채점은 같은 규칙으로 합니다.
 
 ## 범위 (v0.4)
 - 기본 자음 14자 (ㄱ~ㅎ), 모음 21자 (ㅏ~ㅣ, 겹모음 포함)
 - 받침 없는 글자 14자 (가~하): 교과서식 따라쓰기 칸의 글자를 픽셀로 재서 글자마다 자음 자리와 ㅏ 자리(세로 x≈0.71, 짧은 가로 y≈0.47)를 정했다. '가'·'카'의 ㄱ은 왼쪽 아래로 휘고, '하'의 ㅎ은 꼭지·가로·ㅇ을 따로 맞췄다. 자음을 다 쓴 뒤 ㅏ를 쓴다
+- 받침 없는 가로 모음 글자 42자 (고~호, 구~후, 그~흐, v0.6): 자음은 위, 모음은 아래. ㅗ는 꼭지 → 가로, ㅜ는 가로 → 꼭지 순서. 교재 칸 원본이 없어 Noto Sans KR 글자를 재고, 같은 방법으로 잰 가~하를 교재 자리에 맞춘 변환으로 옮겼다(교사 검수 필요). 2단계 준비 점검의 글자 수(49자)에는 아직 넣지 않는다
 - 채점 항목: **획순 10 · 방향 5 · 모양 75 · 자리·크기 10** (합 100). 모양은 가로·세로 비율 차이를 대부분 봐주고, 평균에 가장 못 쓴 획을 1/4 섞음
 - 점수 상한
   - 다른 글자를 쓰면 최고 10점(F, 2026-11-24 39 → 10)
@@ -25,12 +26,53 @@
 | `src/strokes-vowels.js` | 모음별 획 데이터 |
 | `src/engine.js` | 채점 엔진 `evaluate`, 획 하나 즉시 확인 `checkStroke` |
 | `src/feedback-ko.js` | 채점 결과를 학생용 한국어 문장으로 |
-| `demo/` | 엔진 확인용 연습 화면, 글씨 채점실(`dev.html`), 서버 연결(`server.js`) |
+| `src/hangul-writer.js` | 다른 앱에 붙이는 쓰기 칸 부품 `<hangul-writer>` (예시 `demo/embed-example.html`) |
+| `demo/` | 엔진 확인용 연습 화면, 글씨 채점실(`dev.html`, 운영자용·'📊 현황' 표), 함께 채점(`grade.html`, `/grade`: 교사 여러 명이 이름으로 로그인해 등급 + 가장 큰 문제를 매기고 서로 비교), 서버 연결(`server.js`) |
 | `test/engine.test.js` | 골든 테스트 |
 | `tools/export-features.mjs` | 표본마다 엔진 측정값·교사 점수·교사가 고른 문제를 CSV 한 줄로 (`npm run features > features.csv`) |
 | `test/samples/` | 교사가 점수를 매긴 실제 글씨 표본. 연습 화면에서 모아 내려받은 파일을 넣는다(평균 차이 8점 이하, 하나하나 15점 이하) |
 
-## 쓰는 법
+## 부품으로 붙이기 `<hangul-writer>`
+쓰기 칸·안내선·획순 애니메이션·자동 제출 타이머·캐러셀·크기 조절·서걱 소리를 태그 하나로 붙입니다. 채점 결과는 이벤트로 받고, 칭찬·보상·저장은 앱이 정합니다.
+
+### 다른 앱에서 배포된 엔진 불러오기 (두 채널)
+| 채널 | 주소 | 언제 바뀌나 | 누가 쓰나 |
+|---|---|---|---|
+| `stable` | `https://hangeul-one.vercel.app/stable/hangul-writer.js` | `npm run promote`로 승격해 `main`에 올릴 때만 | 학생용 앱 |
+| `latest` | `https://hangeul-one.vercel.app/src/hangul-writer.js` | `main`에 올릴 때마다 | 교사 검수·시험용 |
+
+- 두 경로 모두 다른 주소의 앱이 불러올 수 있게 `vercel.json`에서 CORS(`Access-Control-Allow-Origin: *`)를 열고, 새로고침하면 바로 새 버전을 받게 캐시를 짧게 둡니다.
+- 지금 `stable`이 어느 버전인지는 `stable/version.json`(`{ engine, commit, promotedAt }`)으로 앱에서도 읽을 수 있습니다.
+- `npm run promote`: `src/`에 커밋 안 한 변경이 없고 `npm test`가 모두 통과해야 `src/*.js`를 `stable/`로 복사합니다. `stable/`은 손으로 고치지 않습니다.
+
+```html
+<script type="module" src="src/hangul-writer.js"></script>
+<hangul-writer id="w" char="ㄱ" auto-submit="3" carousel resizable></hangul-writer>
+<script type="module">
+  document.getElementById('w').addEventListener('hw-submit', (e) => {
+    const { result, feedback } = e.detail; // result.score, result.grade, feedback[0]
+  });
+</script>
+```
+
+| 속성 | 뜻 |
+|---|---|
+| `char` | 쓸 글자. 바꾸면 칸이 비워짐 |
+| `device` | `finger`(기본) · `pen` · `board` |
+| `auto-submit` | 펜을 뗀 뒤 자동 제출까지 초(기본 3, 0이면 끔) |
+| `size` | 쓰기 칸 크기 px(기본 420, 부품 폭보다 커지지 않음) |
+| `pen-only` | 펜슬만 받기(손바닥 터치 무시) |
+| `guided` | 획순 지키기(순서·방향이 틀린 획은 바로 지움) |
+| `hide-guide` | 안내선 숨기기 |
+| `resizable` | 손잡이로 칸 크기 조절 |
+| `carousel` | 제출한 글씨를 아래에 쌓고 눌러서 불러오기 |
+| `muted` | 서걱 소리 끄기 |
+
+이벤트: `hw-submit` `{char, result, feedback, attempt}` · `hw-stroke` · `hw-reject` `{expected, reason}` · `hw-load` `{attempt}` · `hw-resize` `{size}`
+메서드: `submit()` `clear()` `animate()` `load(id)` `setStrokes(strokes)`
+디자인 변수: `--hw-paper` `--hw-ink` `--hw-line` `--hw-guide` `--hw-accent` `--hw-muted` `--hw-warn` `--hw-good` `--hw-bad` `--hw-radius` `--hw-font`
+
+## 엔진만 쓰는 법
 ```js
 import { evaluate, checkStroke, listChars } from './src/engine.js';
 import { feedbackKo } from './src/feedback-ko.js';
@@ -79,6 +121,7 @@ python3 tools/serve.py
 - 표본(점수·평가 항목)은 **글씨 채점실**(https://hangeul-one.vercel.app/dev)에서만 매깁니다. 연습 화면은 학생·선생님 모두 쓰기에만 집중합니다(2026-11-23부터).
 - 학생·선생님이 쓴 글씨는 서버에 저장되고, 채점실에서 개발자가 점수와 평가 항목(`docs/labels.md`)을 붙입니다.
 - '채점한 글씨 내려받기'로 받은 파일을 `test/samples/`에 넣고 `npm test`를 돌리면 차이를 검사합니다.
+- 같은 글씨를 다시 매긴 표본(획 좌표가 같음)은 하나로 묶고 교사 점수 평균을 씁니다.
 - 교사 점수와 판정 기준이 서로 다르다고 확인한 표본에는 `"disputed": "사유"`를 적습니다. 지우지 않고 남기되 검사에서는 뺍니다.
 
 ## 연습 화면

@@ -49,6 +49,8 @@ export const auth = {
   },
 };
 export const isDev = (token) => call('/rest/v1/rpc/hw_is_dev', { token, body: {} });
+// 운영자(관리자): 채점실(/dev)과 글씨 삭제. 채점 교사는 함께 채점(/grade)만
+export const isAdmin = (token) => call('/rest/v1/rpc/hw_is_admin', { token, body: {} });
 // 목록과 전체 개수(Content-Range)
 export const listAttempts = (token, query) => listTable(token, 'hw_attempts', query);
 export const listBatches = (token, query) => listTable(token, 'hw_batches', query);
@@ -64,3 +66,17 @@ async function listTable(token, table, query) {
 export const updateAttempt = (token, id, patch) => call(`/rest/v1/hw_attempts?id=eq.${encodeURIComponent(id)}`, {
   method: 'PATCH', token, body: patch, headers: { Prefer: 'return=representation' } });
 export const deleteAttempt = (token, id) => call(`/rest/v1/hw_attempts?id=eq.${encodeURIComponent(id)}`, { method: 'DELETE', token });
+
+// ---------- 여러 교사 채점(/grade) ----------
+// 교사 계정은 이름으로 로그인한다. 서버 계정 주소는 이름을 16진수로 바꾼 가짜 주소(메일은 오가지 않음)
+export function nameToEmail(name) {
+  const hex = Array.from(new TextEncoder().encode(name.trim())).map((b) => b.toString(16).padStart(2, '0')).join('');
+  return `t-${hex}@teachers.hangeul-one.vercel.app`;
+}
+export const listRaters = (token) => call('/rest/v1/rpc/hw_raters', { token, body: {} });
+// 내가 매긴 것 + 내가 이미 매긴 글씨에 다른 교사가 매긴 것(서버 규칙이 그 밖은 숨김)
+export const listRatings = (token, query = 'select=*') => listTable(token, 'hw_ratings', query);
+export const saveRating = (token, row) => call('/rest/v1/hw_ratings?on_conflict=attempt_id,rater', {
+  token, body: { ...row, updated_at: new Date().toISOString() }, headers: { Prefer: 'resolution=merge-duplicates,return=representation' } });
+// 다른 교사가 매겼고 나는 아직 안 매긴 함께 채점 글씨 번호(등급은 안 옴). 다음 세트 맨 앞에 둔다
+export const listPendingForMe = (token) => call('/rest/v1/rpc/hw_pending_for_me', { token, body: {} });

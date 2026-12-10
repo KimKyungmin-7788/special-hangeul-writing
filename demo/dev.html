@@ -164,22 +164,62 @@
   .sync .sp { flex: 1; }
   .autosaved { font-size: 12px; color: var(--good); }
   .foot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-top: 10px; }
+  .status { margin-bottom: 12px; }
+  .pp-head { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  .pp-head h2 { font-size: 16px; margin: 0; }
+  .pp-table { border-collapse: collapse; font-size: 13px; width: 100%; }
+  .pp-table th, .pp-table td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: middle; }
+  .pp-table th { background: #faf9f6; font-weight: 700; }
+  .pp-cell { font: inherit; font-size: 13px; border: 0; background: none; color: var(--ink); cursor: pointer; padding: 2px; text-align: left; width: 100%; min-height: 32px; }
+  .pp-cell.ok { color: var(--good); font-weight: 700; }
+  .pp-cell .dots { letter-spacing: 1px; }
+  .st-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin-bottom: 10px; }
+  .st-head b { font-size: 16px; }
+  .st-sum { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; margin-bottom: 8px; }
+  .st-stat { border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; display: grid; gap: 2px; }
+  .st-stat small { color: var(--muted); font-size: 12px; }
+  .st-stat b { font-size: 20px; font-variant-numeric: tabular-nums; }
+  .st-stat span { font-size: 11px; }
+  .st-tip { margin: 0 0 8px; }
+  .st-group { margin-top: 8px; }
+  .st-group summary { font-weight: 700; cursor: pointer; padding: 6px 0; }
+  .st-scroll { overflow-x: auto; }
+  .st-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 4px 18px; align-items: start; }
+  @media (max-width: 560px) { .st-groups { grid-template-columns: minmax(0, 1fr); } }
+  .st-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; font-size: 13px; margin: 0 0 6px; }
+  .st-key { display: inline-block; border: 1px solid var(--line); border-radius: 6px; padding: 1px 8px; font-variant-numeric: tabular-nums; }
+  .st-key .todo { color: var(--muted); }
+  .st-key.gap { background: #fff4e6; color: var(--warn); font-weight: 700; }
+  .st-key.has { background: #ebfbee; color: var(--good); font-weight: 700; }
+  .st-table { border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; width: 100%; min-width: 440px; }
+  .st-table th, .st-table td { border: 1px solid var(--line); padding: 0; text-align: center; }
+  .st-table thead th { padding: 4px 8px; background: #f8f8f6; font-size: 12px; }
+  .st-table thead small { display: block; font-weight: 400; color: var(--muted); font-size: 10px; }
+  .st-ch { font-size: 18px; padding: 2px 10px !important; }
+  .st-cell button { font: inherit; border: 0; background: none; width: 100%; min-width: 64px; min-height: 34px; padding: 4px 6px; cursor: pointer; color: var(--ink); }
+  .st-cell button:disabled { cursor: default; }
+  .st-cell button:not(:disabled):hover { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .st-cell .todo { color: var(--muted); }
+  .st-cell.has { background: #ebfbee; }
+  .st-cell.gap { background: #fff4e6; }
+  .st-cell.gap b { color: var(--warn); }
+  .st-cell.none { color: #c3c7cf; min-width: 64px; }
+  .st-num { padding: 4px 8px !important; }
+  .st-num.ok { color: var(--good); font-weight: 700; white-space: nowrap; }
+  .st-num.short { white-space: nowrap; }
+  .st-enough { display: inline-block; background: var(--good); color: #fff; border-radius: 6px; padding: 2px 8px; font-size: 12px; }
+  .st-key.ok { background: var(--good); color: #fff; font-weight: 700; border-color: var(--good); }
+  .st-table tr.enough th, .st-table tr.enough .st-cell { background: #f3f4f2; color: #a3a8b0; }
+  .st-table tr.enough .st-cell b, .st-table tr.enough .st-cell .todo { color: #a3a8b0; }
+  .st-num.short { color: var(--warn); font-weight: 700; }
 </style>
 </head>
 <body>
 <header>
   <h1>글씨 채점실 <span class="muted">개발자 전용</span></h1>
-  <div class="me"><a class="btn" href="/" style="text-decoration:none;display:inline-flex;align-items:center">← 쓰기 화면</a><span id="me" hidden style="display:inline-flex;gap:8px;align-items:center"><span id="meEmail"></span><button class="btn" id="logout" type="button">로그아웃</button></span></div>
+  <div class="me"><a class="btn" href="/" style="text-decoration:none;display:inline-flex;align-items:center">← 쓰기 화면</a><a class="btn" href="/grade" style="text-decoration:none;display:inline-flex;align-items:center">함께 채점 →</a><span id="me" hidden style="display:inline-flex;gap:8px;align-items:center"><span id="meEmail"></span><button class="btn" id="logout" type="button">로그아웃</button></span></div>
 </header>
 
-<section class="panel login" id="login" hidden>
-  <h2>개발자 로그인</h2>
-  <p class="muted">개발자로 등록된 계정만 볼 수 있어요.</p>
-  <input id="email" type="email" autocomplete="username" placeholder="이메일" aria-label="이메일">
-  <input id="password" type="password" autocomplete="current-password" placeholder="비밀번호" aria-label="비밀번호">
-  <button class="btn primary" id="loginBtn" type="button">로그인</button>
-  <p class="err" id="loginErr" aria-live="polite"></p>
-</section>
 
 <main id="app" hidden>
   <div class="filters panel">
@@ -195,14 +235,26 @@
     </select>
     <input id="fWriter" type="search" placeholder="작성자 (예: 초-3)" aria-label="작성자 코드">
     <input id="fCh" type="search" placeholder="글자" maxlength="1" aria-label="글자" style="width:70px">
+    <select id="fBand" aria-label="앱 점수대">
+      <option value="">앱 점수 전체</option>
+      <option value="S">S 90~100</option>
+      <option value="A">A 80~89</option>
+      <option value="B">B 70~79</option>
+      <option value="C">C 60~69</option>
+      <option value="F">F 0~59</option>
+    </select>
     <button class="btn" id="refresh" type="button">불러오기</button>
     <span class="muted" id="count"></span>
     <span style="flex:1"></span>
+    <button class="btn" id="statusBtn" type="button" aria-pressed="false" aria-controls="status">📊 현황</button>
+    <button class="btn" id="prepProgBtn" type="button" aria-pressed="false" aria-controls="prepProg">🧩 쓰기 준비 진행</button>
     <button class="btn" id="rubricBtn" type="button" aria-pressed="false" aria-controls="rubric">📋 채점 기준</button>
     <label class="chk"><input type="checkbox" id="showEngine"> 앱 채점 먼저 보기</label>
     <button class="btn" id="export" type="button">채점한 글씨 내려받기</button>
   </div>
   <div class="panel sync" id="sync" aria-live="polite"></div>
+  <section class="panel status" id="status" aria-label="글자별 점수대별 현황" hidden></section>
+  <section class="panel status" id="prepProg" aria-label="쓰기 준비 학생별 진행" hidden></section>
   <div class="layout">
     <div class="panel list" id="list" role="list" aria-label="글씨 목록"></div>
     <div class="panel" id="detail"><p class="empty">왼쪽에서 글씨를 고르세요.</p></div>

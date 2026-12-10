@@ -1,7 +1,7 @@
 // 채점 결과(issues)를 학생에게 보여 줄 한국어 문장으로 바꾼다.
 // 앱마다 말투를 바꾸고 싶으면 이 파일만 바꾸면 된다.
 
-import { getTemplate, explainScore } from './engine.js';
+import { getTemplate, explainScore, MASH_SCRIBBLE } from './engine.js';
 
 const nth = (i) => `${i + 1}번째 획`;
 // 조사: 소리 내어 읽을 이름(기역·아·가)의 받침으로 고른다. 낱자 기호(ㄱ)는 화면 글이라 '은(는)'처럼 둘 다 쓴다
@@ -38,7 +38,18 @@ export const ISSUE_NAMES_KO = {
   OFF_CENTER: '치우침',
 };
 
+// 마구 그은 글씨(뭉갬 후보 중 '선이 바른 글씨의 1.3배 이상 + 5번 이상 엇갈림', 운동 지원 학생은 제외)일 때 하는 말.
+// 장난 낙서와 손이 따라주지 않아 뭉개진 글씨를 아직 가르지 못해서 둘 다에 맞는 말로 한다(2026-12-02 운영자 결정 (가)).
+// 낙서를 가를 수 있게 되면 '낙서하지 말고, 바르게 써요.'로 나눈다. 점수는 바꾸지 않는다.
+// 획을 이어 뭉갠 글씨(뭉갬 후보의 다른 기준)는 '나눠서 쓰세요'가 더 맞는 안내라 여기서 빼고 원래 피드백을 둔다
+export const MASH_SAY = '천천히, 바르게 써 봐요.';
+const isMash = (result) => {
+  const m = result.measures || {};
+  return !!m.mashCandidate && m.mashLenRatio >= MASH_SCRIBBLE.len && m.mashCrossings >= MASH_SCRIBBLE.cross;
+};
+
 export function feedbackKo(result) {
+  if (isMash(result)) return [MASH_SAY];
   const tpl = getTemplate(result.char);
   const n = tpl.strokes.length;
   const msgs = [];
@@ -119,6 +130,7 @@ export function speechCase(result) {
 }
 
 export function speechKo(result) {
+  if (isMash(result)) return MASH_SAY;
   const it = SPEAK_FIRST.map((c) => result.issues.find((i) => i.code === c)).find(Boolean);
   const name = getTemplate(result.char).name;
   const n = getTemplate(result.char).strokes.length;

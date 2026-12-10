@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>한글 쓰기 연습</title>
+<title>한글평가봇 제작기</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -12,8 +12,8 @@
 <meta name="description" content="자음·모음을 손가락이나 펜으로 따라 쓰면 획순·방향·모양을 채점하고 고칠 점을 알려 주는 한글 쓰기 연습 도구예요. 선생님 점수를 모아 채점을 맞춰 가요.">
 <link rel="canonical" href="https://hangeul-one.vercel.app/">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="한글 쓰기 연습">
-<meta property="og:title" content="한글 쓰기 연습">
+<meta property="og:site_name" content="한글평가봇 제작기">
+<meta property="og:title" content="한글평가봇 제작기">
 <meta property="og:description" content="자음·모음을 손가락이나 펜으로 따라 쓰면 획순·방향·모양을 채점하고 고칠 점을 알려 주는 한글 쓰기 연습 도구예요. 선생님 점수를 모아 채점을 맞춰 가요.">
 <meta property="og:url" content="https://hangeul-one.vercel.app/">
 <meta property="og:image" content="https://hangeul-one.vercel.app/og.png">
@@ -381,7 +381,10 @@
   body.word-mode #modelBtn { display: none; }
   body.prep-mode .pad-row { display: none; }
   body.prep-mode .work > .carousel-wrap { visibility: hidden; }
-  body.prep-mode #modelBtn { display: none; }
+  /* 쓰기 준비 시범 칸: 활동지 오른쪽에 조금 작게(한글 시범 칸과 같은 모양) */
+  .prep-pair { display: flex; gap: 28px; align-items: flex-end; justify-content: center; width: 100%; }
+  .prep-model[hidden] { display: none; }
+  #prepModel { display: block; background: #f4f6fb; border: 8px solid #2f3542; border-radius: 16px; touch-action: manipulation; cursor: default; box-sizing: content-box; }
   .set-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
   .set-links button, .set-links a { font: inherit; font-size: 14px; color: var(--accent); background: none; border: 0; padding: 6px 0; cursor: pointer; text-decoration: underline; }
   /* ================= 자리 고정 (2026-11-23) =================
@@ -466,13 +469,13 @@
     <button class="gate-go" id="gGo" type="button" disabled>시작하기</button>
     <div class="gate-links">
       <button id="gSkip" type="button">저장하지 않고 둘러보기</button>
-      <a href="/dev">개발자 로그인</a>
+      <a href="/grade">선생님·운영자 로그인</a>
     </div>
     <button class="gate-close" id="gClose" type="button" aria-label="닫기" hidden>✕</button>
   </div>
 </div>
 <header class="app-head">
-  <button class="brand" id="brand" type="button" aria-label="처음 화면으로"><img src="/favicon.svg" alt="">한글 쓰기 연습</button>
+  <button class="brand" id="brand" type="button" aria-label="처음 화면으로"><img src="/favicon.svg" alt="">한글평가봇 제작기</button>
   <button class="who" type="button" id="whoChange" aria-label="쓰는 사람 바꾸기"><b id="whoName">-</b> <span id="whoSync"></span> ▾</button>
   <span class="head-sp"></span>
   <button class="head-btn" type="button" id="setBtn" aria-expanded="false" aria-controls="settings">⚙ 설정</button>
@@ -493,6 +496,7 @@
     <label class="toggle"><input type="checkbox" id="prepChar" checked> 캐릭터 데려다주기 (끄면 점과 깃발)</label>
     <label class="toggle">통로 <select id="prepLane"><option value="wide">넓게</option><option value="narrow">좁게</option></select>
       점선 <select id="prepDash"><option value="dense">촘촘하게</option><option value="sparse">성기게</option></select></label>
+    <label class="toggle">다음 걸음으로 <select id="prepPass"><option value="mastery">별 3개를 5번 중 4번</option><option value="once">별 3개 한 번에</option></select></label>
     <label class="toggle"><input type="checkbox" id="autoNext" checked> S를 받으면 안내 지우고 다음 글자로</label>
     <label class="toggle motor-row"><input type="checkbox" id="motorOn"> <span>운동 지원 <small id="motorWho"></small><br><small>손 조절이 어려운 학생: 끊어 씀·넘어감·안 닿음을 너그럽게 봐요. 쓰는 사람마다 따로 기억해요.</small></span></label>
     <label class="toggle">자동 제출 <input type="number" id="autoSec" min="0" max="10" step="0.5" value="2" inputmode="decimal"> 초 (0이면 끔)</label>
@@ -500,7 +504,7 @@
     <label class="toggle"><input type="checkbox" id="voiceOn" checked> 소리로 알려 주기</label>
     <label class="toggle"><input type="checkbox" id="sfxOn" checked> 효과음</label>
     <hr>
-    <div class="set-links"><button type="button" id="setWho">👤 쓰는 사람 바꾸기</button><a href="/dev">글씨 채점실 (개발자)</a></div>
+    <div class="set-links"><button type="button" id="setWho">👤 쓰는 사람 바꾸기</button><a href="/grade">글씨 채점 (선생님·운영자)</a></div>
   </div>
 </header>
 <main>
@@ -510,6 +514,7 @@
       <button class="tab" role="tab" data-group="consonant">자음</button>
       <button class="tab" role="tab" data-group="vowel">모음</button>
       <button class="tab" role="tab" data-group="syllable">가나다</button>
+      <button class="tab" role="tab" data-group="syllableH">고구그</button>
       <button class="tab" role="tab" data-group="word">낱말</button>
     </div>
     <h2><span id="groupName">자음</span> 연습 <span id="progress"></span></h2>
@@ -536,7 +541,21 @@
         </div>
         <div class="prep-wrap" id="prepWrap" hidden>
           <div class="prep-steps" id="prepSteps"></div>
-          <canvas id="prepPad" aria-label="쓰기 준비 활동지"></canvas>
+          <div class="prep-pair">
+            <canvas id="prepPad" aria-label="쓰기 준비 활동지"></canvas>
+            <div class="prep-model" id="prepModelWrap">
+              <div class="box-cap demo"><span class="tag">📺 시범</span> 보기만 해요</div>
+              <canvas id="prepModel" role="img" aria-label="그리는 법 시범"></canvas>
+              <div class="model-bar">
+                <div class="speed" role="group" aria-label="시범 속도">
+                  <button type="button" data-speed="0.6" aria-pressed="false" aria-label="느리게">느림</button>
+                  <button type="button" data-speed="1" aria-pressed="true">보통</button>
+                  <button type="button" data-speed="1.6" aria-pressed="false" aria-label="빠르게">빠름</button>
+                </div>
+                <button class="model-play" id="prepModelPlay" type="button" aria-label="시범 멈추기">❚❚</button>
+              </div>
+            </div>
+          </div>
         </div>
         <div class="pad-row" id="padRow">
         <div class="pad-wrap" id="padWrap">
@@ -572,7 +591,7 @@
 
 </main>
 <footer class="app-foot">
-  <span>한글 쓰기 연습 · 운영 김경민</span>
+  <span>한글평가봇 제작기 · 운영 김경민</span>
   <a href="/privacy">개인정보처리방침</a>
   <a href="/terms">이용약관</a>
   <a href="mailto:themaniwant19@gmail.com">문의</a>

@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import { evaluate, explainScore } from '../src/engine.js';
 import { speechCase } from '../src/feedback-ko.js';
-import { migrateLabels, migrateFeedback, engineToLabels, primaryLabel } from '../src/labels.js';
+import { migrateLabels, migrateFeedback, engineToLabels, primaryLabel, isExcluded } from '../src/labels.js';
 import { rubricFor } from '../demo/rubric.js';
 
 const load = (dir) => fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith('.json'))
@@ -13,7 +13,7 @@ const rows = all.map((s) => {
   const r = evaluate(s.char, s.strokes.map((st) => st.map(([x, y]) => ({ x, y }))), { device: s.device || 'finger', motorSupport: !!s.motorSupport });
   // 기준표 줄: 교사가 고른 항목이 있으면 그것으로, 없으면 엔진이 찾은 항목으로(평가 항목 기준, src/labels.js)
   const labels = migrateLabels(s.teacherIssues) ?? engineToLabels(r.issues);
-  const label = labels[0] === 'EXCLUDE' ? 'EXCLUDE' : (rubricFor(labels)?.name || '문제 없음');
+  const label = isExcluded(labels) ? 'EXCLUDE' : (rubricFor(labels)?.name || '문제 없음');
   return { s, r, label, d: r.score - s.teacherScore, ex: explainScore(r) };
 });
 const q = (a, p) => { const v = [...a].sort((x, y) => x - y); return v[Math.min(v.length - 1, Math.round(p * (v.length - 1)))]; };

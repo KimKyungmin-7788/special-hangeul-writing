@@ -7,6 +7,13 @@
 - 자동 처리는 **데이터·기준표·보고서만** 바꾼다. 엔진 채점 규칙(`src/engine.js`)은 바꾸지 않고 보고서에 제안만 적는다.
   규칙 변경은 개발자(운영자)가 보고서를 보고 승인한 뒤에 한다. 수업 중인 학생 점수가 예고 없이 바뀌지 않게 하려는 것.
 
+교사 여러 명이 `/grade`(함께 채점)에서 매긴 것도 같은 칸(`dev_*`)으로 들어온다. 함께 채점 글씨 중 교사끼리 등급이 달라 아직 합의하지 않은 것은 `dev_*`가 비어 있어 반영되지 않는다.
+보고서에 함께 채점 일치율을 적는다(자세한 맞대기 표·엄격도·카파는 `/grade`의 '서로 비교' 탭):
+```sql
+select count(*) pairs, count(*) filter (where g1 = g2) same from (
+  select attempt_id, min(grade) g1, max(grade) g2 from public.hw_ratings group by attempt_id having count(*) >= 2) t;
+```
+
 ## 1. 처리할 묶음 찾기
 ```sql
 select id, created_at, item_count from public.hw_batches where status = 'submitted' order by created_at;
@@ -37,6 +44,10 @@ npm test
 ```bash
 node tools/rubric-stats.mjs
 ```
+```bash
+node tools/sample-counts.mjs
+```
+- `demo/sample-counts.js`(저장소 교사 표본의 글자 × 점수대별 개수)를 다시 만든다. 채점실 '📊 현황' 표가 이 개수와 서버 채점분을 합쳐 보여 준다.
 - `npm test`가 실패하면(채점실 표본 검사는 보고만 하므로 보통 실패하지 않음) 커밋하지 말고 6단계에서 `failed`로 표시한다.
 - 통계의 `byIssue`(문제별 교사 점수 분포)로 `demo/rubric.js`를 고친다: `RUBRIC_DATE`(오늘), `RUBRIC_SAMPLES`(전체 표본 수),
   표본이 늘어난 줄의 `n`, `band`(p25~p75를 기준으로, 기존 범위와 크게 다르면 넓게), `typical`(중앙값). `short`·`rule` 문장은 숫자가 바뀐 경우에만 맞춘다.
